@@ -112,14 +112,21 @@ defmodule CodeMySpecPreview.Builder do
     static = Path.join(src, "priv/static")
     pglite = Path.join(src, "deps/llv_pglite/priv/static/pglite")
     own = files_under(static)
-    size = own |> Enum.reject(&compressed?/1) |> Enum.map(&File.stat!(&1).size) |> Enum.sum()
+    # What a visitor downloads: the brotli copy where the build made one.
+    size =
+      own
+      |> Enum.reject(&compressed?/1)
+      |> Enum.map(&File.stat!(if File.exists?(&1 <> ".br"), do: &1 <> ".br", else: &1).size)
+      |> Enum.sum()
+
     max = Config.get(:max_output_bytes)
 
     if size > max do
       {:error,
        %{
          step: "output",
-         output: "The app's files add up to #{mb(size)}, over the #{mb(max)} a preview may serve."
+         output:
+           "The app's files add up to #{mb(size)}, over the #{mb(max)} a preview may send (brotli-compressed where possible)."
        }}
     else
       files =

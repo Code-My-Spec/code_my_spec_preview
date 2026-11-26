@@ -9,8 +9,9 @@ defmodule CodeMySpecPreview.Config do
     * `:store_dir`: built files by content hash, and each app's releases.
     * `:timeout_ms`: a build's deadline. `:cold_timeout_ms` is the deadline
       for an app's first build, which compiles every dep.
-    * `:max_output_bytes`: the most an app's own files may add up to,
-      uncompressed (PGlite, the same for every app, doesn't count).
+    * `:max_output_bytes`: the most an app's own files may add up to as
+      sent, counting the brotli copy where there is one (PGlite, the same
+      for every app, doesn't count).
     * `:sandbox`: see `CodeMySpecPreview.Sandbox`.
     * `:build_env`: the whole environment a build runs with.
     * `:allow_path_sources`: whether a build may copy a local directory
