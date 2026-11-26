@@ -1,0 +1,78 @@
+defmodule CodeMySpecPreview.Builds.AppServer do
+  @moduledoc """
+  One app's build queue: the running build and its callers, plus at most one
+  queued build (the newest source) and everyone waiting for it.
+  """
+  use GenServer, restart: :transient
+
+  alias CodeMySpecPreview.{Builder, Builds, Config}
+
+  def start_link(slug), do: GenServer.start_link(__MODULE__, slug, name: Builds.via(slug))
+
+  @impl true
+  def init(slug), do: {:ok, %{slug: slug, running: nil, callers: [], queued: nil}}
+
+  @impl true
+  def handle_call({:build, source}, from, %{running: nil} = state) do
+    {:noreply, start(%{state | callers: [from]}, source)}
+  end
+
+  def handle_call({:build, source}, from, %{queued: queued} = state) do
+    waiting = if queued, do: elem(queued, 1), else: []
+    {:noreply, %{state | queued: {source, [from | waiting]}}}
+  end
+
+  @impl true
+  def handle_info({ref, result}, %{running: {ref, started}} = state) do
+    Process.demonitor(ref, [:flush])
+    reply_all(state, result, started)
+
+    case state.queued do
+      nil -> {:noreply, %{state | running: nil, callers: []}}
+      {source, callers} -> {:noreply, start(%{state | callers: callers, queued: nil}, source)}
+    end
+  end
+
+  def handle_info({:DOWN, ref, :process, _, reason}, %{running: {ref, _}} = state) do
+    handle_info(
+      {ref, {:error, %{step: "build", output: "Build crashed: #{inspect(reason)}"}}},
+      state
+    )
+  end
+
+  defp start(state, source) do
+    task =
+      Task.Supervisor.async_nolink(CodeMySpecPreview.TaskSupervisor, fn ->
+        Builder.build(state.slug, source)
+      end)
+
+    %{state | running: {task.ref, System.monotonic_time(:millisecond)}}
+  end
+
+  defp reply_all(state, result, started) do
+    build_ms = System.monotonic_time(:millisecond) - started
+
+    reply =
+      case result do
+        {:ok, %{release: release, warnings: warnings}} ->
+          Phoenix.PubSub.broadcast(
+            CodeMySpecPreview.PubSub,
+            Builds.topic(state.slug),
+            {:built, release}
+          )
+
+          {:ok,
+           %{
+             preview_url: Config.preview_url(state.slug),
+             build_ms: build_ms,
+             warnings: warnings,
+             release: release
+           }}
+
+        {:error, error} ->
+          {:error, error}
+      end
+
+    for from <- state.callers, do: GenServer.reply(from, reply)
+  end
+end

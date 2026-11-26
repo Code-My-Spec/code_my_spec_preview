@@ -1,0 +1,24 @@
+defmodule CodeMySpecPreview.Config do
+  @moduledoc """
+  The preview settings, from `config :code_my_spec_preview, :previews`.
+
+    * `:domain`: previews are served at `<slug>.<domain>`.
+    * `:public_url`: the preview URL, with `{slug}` in it.
+    * `:work_dir`: per-app checkouts and build caches. No spaces: the brotli
+      NIF doesn't build in a path with one.
+    * `:store_dir`: built files by content hash, and each app's releases.
+    * `:timeout_ms`: a build's deadline. `:cold_timeout_ms` is the deadline
+      for an app's first build, which compiles every dep.
+    * `:max_output_bytes`: the most an app's own files may add up to,
+      uncompressed (PGlite, the same for every app, doesn't count).
+    * `:sandbox`: see `CodeMySpecPreview.Sandbox`.
+    * `:build_env`: the whole environment a build runs with.
+    * `:allow_path_sources`: whether a build may copy a local directory
+      instead of cloning. Development and tests only.
+  """
+
+  def get(key),
+    do: Application.fetch_env!(:code_my_spec_preview, :previews) |> Keyword.fetch!(key)
+
+  def preview_url(slug), do: String.replace(get(:public_url), "{slug}", slug)
+end
