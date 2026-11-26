@@ -11,6 +11,8 @@ defmodule CodeMySpecPreview.Builder do
   development and tests).
   """
 
+  require Logger
+
   alias CodeMySpecPreview.{Command, Config, Store}
 
   # Build caches the checkout keeps across `git clean`.
@@ -27,20 +29,86 @@ defmodule CodeMySpecPreview.Builder do
     deadline = System.monotonic_time(:millisecond) + timeout
 
     with :ok <- checkout(source, src, deadline),
-         {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline),
-         # One step: the tool installs compile the app first, so a compile
-         # error is reported as "compile" either way.
+         :ok <- deps(slug, src, deadline),
          {:ok, out} <-
            step(
              "compile",
-             ~w(mix do tailwind.install --if-missing + esbuild.install --if-missing + compile + assets.build + llv.build + llv.manifest),
+             ~w(mix do tailwind.install --if-missing + esbuild.install --if-missing + compile + llv.assets + llv.manifest),
              src,
              deadline
            ),
-         {:ok, files} <- collect(src) do
+         # The app's CSS/JS and the local project's Wasm bundle don't depend
+         # on each other, so they build side by side. The cook compiles
+         # local/, so its errors are compile errors.
+         {:ok, outs} <-
+           parallel([
+             fn -> step("assets", ~w(mix assets.build), src, deadline) end,
+             fn ->
+               out_dir = Path.join(src, "priv/static/assets/js/popcorn")
+
+               step("compile", ["mix", "popcorn.cook", "--out-dir", out_dir], src, deadline,
+                 cd: "local"
+               )
+             end
+           ]),
+         {:ok, files} <- timed("collect", fn -> collect(src) end) do
       routes = src |> Path.join("priv/static/llv_routes.json") |> File.read!() |> JSON.decode!()
       release = Store.publish!(slug, files, routes["routes"])
-      {:ok, %{release: release, warnings: warnings(out)}}
+      {:ok, %{release: release, warnings: warnings(Enum.join([out | outs], "\n"))}}
+    end
+  end
+
+  defp timed(name, fun) do
+    {us, result} = :timer.tc(fun)
+    Logger.info("build step #{name}: #{div(us, 1000)}ms")
+    result
+  end
+
+  ## Dependencies
+
+  # `deps.get` asks Hex and GitHub every time, which costs seconds, so it
+  # only runs when the deps could have changed: when a mix.exs or mix.lock
+  # differs from the last successful fetch.
+  @dep_files ~w(mix.exs mix.lock local/mix.exs)
+
+  defp deps(slug, src, deadline) do
+    stamp = Path.join([Config.get(:work_dir), "apps", slug, "deps.hash"])
+    hash = deps_hash(src)
+
+    # local/ shares the app's deps/ and mix.lock.
+    if File.read(stamp) == {:ok, hash} and File.dir?(Path.join(src, "deps")) do
+      :ok
+    else
+      File.rm(stamp)
+
+      with {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline),
+           {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline, cd: "local") do
+        File.write!(stamp, hash)
+      end
+    end
+  end
+
+  defp deps_hash(src) do
+    @dep_files
+    |> Enum.map(&[&1, 0, read_or_empty(Path.join(src, &1)), 0])
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
+  end
+
+  defp read_or_empty(path) do
+    case File.read(path) do
+      {:ok, data} -> data
+      _ -> ""
+    end
+  end
+
+  # Runs the steps at once; the first failure (in list order) wins.
+  defp parallel(steps) do
+    results = steps |> Enum.map(&Task.async/1) |> Task.await_many(:infinity)
+
+    case Enum.find(results, &match?({:error, _}, &1)) do
+      nil -> {:ok, Enum.map(results, fn {:ok, out} -> out end)}
+      error -> error
     end
   end
 
@@ -83,17 +151,26 @@ defmodule CodeMySpecPreview.Builder do
   end
 
   defp run_ok(name, argv, cd, deadline, extra_env) do
-    with {:ok, _} <- step(name, argv, cd, deadline, extra_env), do: :ok
+    with {:ok, _} <- step(name, argv, cd, deadline, env: extra_env), do: :ok
   end
 
   ## Steps
 
-  defp step(name, argv, cd, deadline, extra_env \\ %{}) do
+  # `cd` is the app's checkout, which the build may write; `opts[:cd]` runs
+  # the command in a directory under it.
+  defp step(name, argv, src, deadline, opts \\ []) do
+    extra_env = Keyword.get(opts, :env, %{})
+    cd = Path.join(src, Keyword.get(opts, :cd, "."))
     env = Config.get(:build_env) |> Map.merge(%{"MIX_ENV" => "dev"}) |> Map.merge(extra_env)
     timeout = deadline - System.monotonic_time(:millisecond)
     work = Path.join(Config.get(:work_dir), "home")
 
-    case Command.run(argv, cd: cd, env: env, timeout: max(timeout, 0), writable: [work]) do
+    started = System.monotonic_time(:millisecond)
+    result = Command.run(argv, cd: cd, env: env, timeout: max(timeout, 0), writable: [src, work])
+    took = System.monotonic_time(:millisecond) - started
+    Logger.info("build step #{name} (#{Enum.join(Enum.take(argv, 2), " ")}): #{took}ms")
+
+    case result do
       {:ok, out} ->
         {:ok, out}
 
