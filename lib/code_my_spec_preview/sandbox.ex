@@ -14,7 +14,9 @@ defmodule CodeMySpecPreview.Sandbox do
   Memory and CPU limits are not set here; bubblewrap has no cgroup support.
   """
 
-  @system_ro ~w(/usr /bin /lib /lib64 /sbin /etc/ssl /etc/ca-certificates /etc/resolv.conf /etc/hosts /etc/passwd /etc/group)
+  # /etc/alternatives: Debian's cc, c++ and friends are links into it, and
+  # deps with C code (brotli, for one) need cc.
+  @system_ro ~w(/usr /bin /lib /lib64 /sbin /etc/alternatives /etc/ssl /etc/ca-certificates /etc/resolv.conf /etc/hosts /etc/passwd /etc/group)
 
   @doc "Returns the argv to run: `argv` itself, or `argv` inside bwrap."
   def wrap(argv, writable, readable \\ []) do
