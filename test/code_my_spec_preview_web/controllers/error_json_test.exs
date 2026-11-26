@@ -1,5 +1,5 @@
 defmodule CodeMySpecPreviewWeb.ErrorJSONTest do
-  use CodeMySpecPreviewTest.ConnCase, async: true
+  use CodeMySpecPreviewWeb.ConnCase, async: true
 
   test "renders 404" do
     assert CodeMySpecPreviewWeb.ErrorJSON.render("404.json", %{}) == %{

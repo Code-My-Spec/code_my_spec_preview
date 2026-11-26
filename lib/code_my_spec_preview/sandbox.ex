@@ -17,10 +17,13 @@ defmodule CodeMySpecPreview.Sandbox do
   @system_ro ~w(/usr /bin /lib /lib64 /sbin /etc/ssl /etc/ca-certificates /etc/resolv.conf /etc/hosts /etc/passwd /etc/group)
 
   @doc "Returns the argv to run: `argv` itself, or `argv` inside bwrap."
-  def wrap(argv, writable) do
+  def wrap(argv, writable, readable \\ []) do
     case CodeMySpecPreview.Config.get(:sandbox) do
-      :none -> argv
-      {:bwrap, opts} -> bwrap(argv, writable, opts)
+      :none ->
+        argv
+
+      {:bwrap, opts} ->
+        bwrap(argv, writable, Keyword.update(opts, :ro, readable, &(&1 ++ readable)))
     end
   end
 

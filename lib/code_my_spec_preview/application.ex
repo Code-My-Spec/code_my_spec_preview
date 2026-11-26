@@ -1,11 +1,6 @@
-defmodule CodeMySpecPreviewWeb.Application do
+defmodule CodeMySpecPreview.Application do
   # See https://elixir.hexdocs.pm/Application.html
   # for more information on OTP Applications
-  #
-  # This module lives in the WEB namespace, not CodeMySpecPreview. It
-  # supervises both the Repo and the Endpoint, so hosting it under
-  # CodeMySpecPreview would make the core namespace depend on the web one
-  # and violate the boundary declared in lib/code_my_spec_preview.ex.
   @moduledoc false
 
   use Application
@@ -29,7 +24,7 @@ defmodule CodeMySpecPreviewWeb.Application do
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
-    opts = [strategy: :one_for_one, name: CodeMySpecPreviewWeb.Supervisor]
+    opts = [strategy: :one_for_one, name: CodeMySpecPreview.Supervisor]
     Supervisor.start_link(children, opts)
   end
 

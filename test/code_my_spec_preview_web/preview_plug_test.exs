@@ -1,5 +1,5 @@
 defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
-  use CodeMySpecPreviewTest.ConnCase, async: true
+  use CodeMySpecPreviewWeb.ConnCase, async: true
 
   alias CodeMySpecPreview.Store
   alias CodeMySpecPreviewWeb.PreviewPlug
@@ -92,7 +92,9 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
     assert conn |> on("never-built") |> get("/") |> html_response(404) =~ "No build yet"
   end
 
-  test "this server's own pages are untouched", %{conn: conn} do
-    assert conn |> get("/") |> html_response(200)
+  test "the server's own host is not a preview", %{conn: conn} do
+    conn = get(conn, "/health")
+    assert response(conn, 200) == "ok"
+    assert get_resp_header(conn, "cross-origin-embedder-policy") == []
   end
 end

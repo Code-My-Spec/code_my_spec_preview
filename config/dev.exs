@@ -9,19 +9,12 @@ import Config
 config :code_my_spec_preview, CodeMySpecPreviewWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
-  #
-  # No port here, unlike stock phx.new: `config/runtime.exs` sets it from `PORT`
-  # for every environment, so a port written here would be silently overridden.
-  # Use `PORT=4321 mix phx.server`.
-  http: [ip: {127, 0, 0, 1}],
+  http: [ip: {127, 0, 0, 1}, port: 4100],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
-  secret_key_base: "oxJ00iIxpNrs5Ncsk96buHsnY9BduwMqpAhUXo/Yrkq7SOmmlL7VmdBoNjIEDN+N",
-  watchers: [
-    esbuild: {Esbuild, :install_and_run, [:code_my_spec_preview, ~w(--sourcemap=inline --watch)]},
-    tailwind: {Tailwind, :install_and_run, [:code_my_spec_preview, ~w(--watch)]}
-  ]
+  secret_key_base: "2YmHzyKrAnnQhZ2Znxh7eVEHIDnjmaOHYrNVMwdbfOvP/Or41SX1fPszWeG9zB4d",
+  watchers: []
 
 # ## SSL Support
 #
@@ -46,32 +39,10 @@ config :code_my_spec_preview, CodeMySpecPreviewWeb.Endpoint,
 # configured to run both http and https servers on
 # different ports.
 
-# Reload browser tabs when matching files change.
-config :code_my_spec_preview, CodeMySpecPreviewWeb.Endpoint,
-  live_reload: [
-    web_console_logger: true,
-    patterns: [
-      # Static assets, except user uploads
-      ~r"priv/static/(?!uploads/).*\.(js|css|png|jpeg|jpg|gif|svg)$"E,
-      # Gettext translations
-      ~r"priv/gettext/.*\.po$"E,
-      # Router, Controllers, LiveViews and LiveComponents
-      ~r"lib/code_my_spec_preview_web/router\.ex$"E,
-      ~r"lib/code_my_spec_preview_web/(controllers|live|components)/.*\.(ex|heex)$"E
-    ]
-  ]
+# Builds may copy a local directory: `{"path": "/abs/path/to/app"}`.
+config :code_my_spec_preview, :previews, allow_path_sources: true
 
-# Watch only the directories the patterns above name. Unset, the watcher
-# covers the whole project, `_build` and `deps` included, and every compile
-# floods it. A pattern for a directory not listed here never fires.
-config :phoenix_live_reload, :dirs, [
-  "priv/static",
-  "priv/gettext",
-  "lib/code_my_spec_preview_web"
-]
-
-# Enable dev routes for dashboard and mailbox
-config :code_my_spec_preview, dev_routes: true
+config :code_my_spec_preview, :api_secret, "dev-preview-secret"
 
 # Do not include metadata nor timestamps in development logs
 config :logger, :default_formatter, format: "[$level] $message\n"
@@ -82,16 +53,3 @@ config :phoenix, :stacktrace_depth, 20
 
 # Initialize plugs at runtime for faster development compilation
 config :phoenix, :plug_init_mode, :runtime
-
-config :phoenix_live_view,
-  # Include debug annotations and locations in rendered markup.
-  # Changing this configuration will require mix clean and a full recompile.
-  debug_heex_annotations: true,
-  debug_attributes: true,
-  # Enable helpful, but potentially expensive runtime checks
-  enable_expensive_runtime_checks: true
-
-# Local builds may copy a checkout instead of cloning; the secret is fixed.
-config :code_my_spec_preview, :previews, allow_path_sources: true
-
-config :code_my_spec_preview, :api_secret, "dev-preview-secret"

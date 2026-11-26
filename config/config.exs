@@ -15,38 +15,11 @@ config :code_my_spec_preview, CodeMySpecPreviewWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
   render_errors: [
-    formats: [html: CodeMySpecPreviewWeb.ErrorHTML, json: CodeMySpecPreviewWeb.ErrorJSON],
+    formats: [json: CodeMySpecPreviewWeb.ErrorJSON],
     layout: false
   ],
   pubsub_server: CodeMySpecPreview.PubSub,
-  live_view: [signing_salt: "fT9mNHCi"]
-
-# Configure LiveView
-config :phoenix_live_view,
-  # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.
-  root_tag_attribute: "phx-r"
-
-# Configure esbuild (the version is required)
-config :esbuild,
-  version: "0.25.4",
-  code_my_spec_preview: [
-    args:
-      ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
-    cd: Path.expand("../assets", __DIR__),
-    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
-  ]
-
-# Configure tailwind (the version is required)
-config :tailwind,
-  version: "4.3.0",
-  code_my_spec_preview: [
-    args: ~w(
-      --input=assets/css/app.css
-      --output=priv/static/assets/css/app.css
-    ),
-    cd: Path.expand("..", __DIR__),
-    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
-  ]
+  live_view: [signing_salt: "0xjnTD1L"]
 
 # Configure Elixir's Logger
 config :logger, :default_formatter,
@@ -56,9 +29,8 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
-# Import environment specific config. This must remain at the bottom
-# of this file so it overrides the configuration defined above.
-# Previews. See CodeMySpecPreview.Config for each key.
+# Previews: see CodeMySpecPreview.Config. Production overrides these in
+# runtime.exs.
 config :code_my_spec_preview, :previews,
   domain: "localhost",
   public_url: "http://{slug}.localhost:4100/",
@@ -79,4 +51,6 @@ config :code_my_spec_preview, :previews,
 # The shared secret CodeMySpec sends to the build API. Set in runtime.exs.
 config :code_my_spec_preview, :api_secret, nil
 
+# Import environment specific config. This must remain at the bottom
+# of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"

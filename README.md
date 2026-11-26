@@ -5,37 +5,56 @@ Builds and serves previews of CodeMySpec apps. A preview runs the app's
 Ecto on PGlite from [llv_pglite](https://github.com/Code-My-Spec/llv_pglite)),
 so one server can host every app without running any of them.
 
-- `POST /api/apps/:slug/builds` (bearer shared secret) clones the app's repo,
-  compiles it, cooks the browser bundle and publishes it as a release. It
-  returns the preview URL and warnings, or the compiler output.
+- `POST /api/apps/:slug/builds` (bearer shared secret) checks out the app's
+  repo, compiles it, cooks the browser bundle and publishes it as a release.
+  It returns the preview URL and warnings, or the failing step and its
+  compiler output.
 - Every request on `<slug>.<domain>` is served from that app's current
   release by `CodeMySpecPreviewWeb.PreviewPlug`, cross-origin isolated, and
-  reloads when a new build lands.
+  the page reloads when a new build lands.
 
-See `CodeMySpecPreview.Config` for settings. In dev, previews are at
-`http://<slug>.localhost:4100` and builds may copy a local path:
+Builds per app run one at a time, and requests that arrive during a build
+share the next one. Each app keeps its checkout, `deps` and `_build`, so only
+its first build compiles everything (about 100s); after that a change
+rebuilds in about 2s on Linux.
+
+## Development
+
+    mix setup
+    mix phx.server
+
+Previews are at `http://<slug>.localhost:4100`, and builds may copy a local
+directory:
 
     curl -X POST localhost:4100/api/apps/demo/builds \
       -H 'authorization: Bearer dev-preview-secret' \
       -H 'content-type: application/json' -d '{"path": "/path/to/app"}'
 
+Settings are documented in `CodeMySpecPreview.Config`.
 
-To start your Phoenix server:
+## Production
 
-* Run `mix setup` to install and setup dependencies
-* Start Phoenix endpoint with `mix phx.server` or inside IEx with `iex -S mix phx.server`
+The `Dockerfile` image runs the release and the builds it starts. It reads:
 
-Now you can visit [`localhost:4000`](http://localhost:4000) from your browser.
+| Variable | |
+|---|---|
+| `SECRET_KEY_BASE`, `PHX_HOST` | as for any Phoenix release |
+| `PREVIEW_API_SECRET` | the build API's bearer secret (required) |
+| `PREVIEW_DOMAIN`, `PREVIEW_PUBLIC_URL` | previews at `<slug>.<domain>`; the URL has `{slug}` in it |
+| `PREVIEW_WORK_DIR`, `PREVIEW_STORE_DIR` | default `/data/work`, `/data/store`; mount a volume at `/data` |
+| `PREVIEW_SANDBOX` | `bwrap` (default) or `none` |
 
-Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
+Every build command runs from an empty environment and, with `bwrap`, in a
+bubblewrap sandbox that sees only the system, its own checkout and its home
+directory. Inside Docker that needs both:
 
-## Learn more
+- on the host: `sysctl kernel.apparmor_restrict_unprivileged_userns=0`
+  (Ubuntu 24.04 sets it to 1);
+- on the container: `--security-opt seccomp=unconfined
+  --security-opt apparmor=unconfined --security-opt systempaths=unconfined`.
 
-* Official website: https://www.phoenixframework.org/
-* Guides: https://phoenix.hexdocs.pm/overview.html
-* Docs: https://phoenix.hexdocs.pm
-* Forum: https://elixirforum.com/c/phoenix-forum
-* Source: https://github.com/phoenixframework/phoenix
+The server runs as uid 1000 with no added capabilities. The sandbox sets no
+memory or CPU limits.
 
 ## License
 

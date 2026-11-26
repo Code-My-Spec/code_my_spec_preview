@@ -1,5 +1,5 @@
 defmodule CodeMySpecPreviewWeb.BuildControllerTest do
-  use CodeMySpecPreviewTest.ConnCase, async: true
+  use CodeMySpecPreviewWeb.ConnCase, async: true
 
   defp post_build(conn, slug, body, secret \\ "test-secret") do
     conn

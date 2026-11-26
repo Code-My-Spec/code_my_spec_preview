@@ -18,19 +18,22 @@ defmodule CodeMySpecPreview.Command do
   `{:error, {:timeout, output}}`.
 
   Options: `:cd` (required), `:env` (map), `:timeout` (ms), `:writable` (dirs
-  the sandbox may write, besides `:cd`).
+  the sandbox may write, besides `:cd`), `:readable` (extra dirs it may read).
   """
   def run([cmd | args], opts) do
     cd = Keyword.fetch!(opts, :cd)
     env = Keyword.get(opts, :env, %{})
     timeout = Keyword.get(opts, :timeout, 60_000)
     writable = [cd | Keyword.get(opts, :writable, [])]
+    readable = Keyword.get(opts, :readable, [])
 
     env_args = for {k, v} <- env, do: "#{k}=#{v}"
-    [exe | argv] = Sandbox.wrap(["/usr/bin/env", "-i" | env_args] ++ [cmd | args], writable)
+
+    [exe | argv] =
+      Sandbox.wrap(["/usr/bin/env", "-i" | env_args] ++ [cmd | args], writable, readable)
 
     port =
-      Port.open({:spawn_executable, exe}, [
+      Port.open({:spawn_executable, System.find_executable(exe) || exe}, [
         :binary,
         :exit_status,
         :stderr_to_stdout,

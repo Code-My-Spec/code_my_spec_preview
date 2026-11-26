@@ -119,7 +119,7 @@ defmodule CodeMySpecPreview.Builder do
       File.mkdir_p!(src)
       excludes = Enum.flat_map(@caches ++ ~w(/.git /priv/static/assets), &["--exclude", &1])
       args = ["rsync", "-a", "--delete"] ++ excludes ++ [Path.expand(dir) <> "/", src <> "/"]
-      run_ok("checkout", args, src, deadline, %{})
+      run_ok("checkout", args, src, deadline, %{}, readable: [Path.expand(dir)])
     else
       {:error, %{step: "checkout", output: "Path sources are disabled on this server."}}
     end
@@ -150,8 +150,8 @@ defmodule CodeMySpecPreview.Builder do
     end
   end
 
-  defp run_ok(name, argv, cd, deadline, extra_env) do
-    with {:ok, _} <- step(name, argv, cd, deadline, env: extra_env), do: :ok
+  defp run_ok(name, argv, cd, deadline, extra_env, opts \\ []) do
+    with {:ok, _} <- step(name, argv, cd, deadline, [env: extra_env] ++ opts), do: :ok
   end
 
   ## Steps
@@ -160,13 +160,22 @@ defmodule CodeMySpecPreview.Builder do
   # the command in a directory under it.
   defp step(name, argv, src, deadline, opts \\ []) do
     extra_env = Keyword.get(opts, :env, %{})
-    cd = Path.join(src, Keyword.get(opts, :cd, "."))
+    cd = if sub = opts[:cd], do: Path.join(src, sub), else: src
     env = Config.get(:build_env) |> Map.merge(%{"MIX_ENV" => "dev"}) |> Map.merge(extra_env)
     timeout = deadline - System.monotonic_time(:millisecond)
     work = Path.join(Config.get(:work_dir), "home")
 
     started = System.monotonic_time(:millisecond)
-    result = Command.run(argv, cd: cd, env: env, timeout: max(timeout, 0), writable: [src, work])
+
+    result =
+      Command.run(argv,
+        cd: cd,
+        env: env,
+        timeout: max(timeout, 0),
+        writable: [src, work],
+        readable: Keyword.get(opts, :readable, [])
+      )
+
     took = System.monotonic_time(:millisecond) - started
     Logger.info("build step #{name} (#{Enum.join(Enum.take(argv, 2), " ")}): #{took}ms")
 
