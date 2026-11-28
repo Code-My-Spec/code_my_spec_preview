@@ -81,6 +81,21 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
       assert cached.status == 304
     end
 
+    test "the root opens the first browser page when the app has no local /", %{
+      conn: conn,
+      slug: slug
+    } do
+      conn = conn |> on(slug) |> get("/")
+      assert redirected_to(conn, 302) == "/local/hello"
+      assert build_conn() |> on(slug) |> get("/local/hello") |> html_response(200)
+    end
+
+    test "a local / is served, not redirected", %{conn: conn} do
+      slug = "root-#{System.unique_integer([:positive])}"
+      Store.publish!(slug, %{}, [%{"path" => "/", "view" => "HomeLocal"}])
+      assert conn |> on(slug) |> get("/") |> html_response(200) =~ "HomeLocal"
+    end
+
     test "a path that needs the app's server lists the preview pages", %{conn: conn, slug: slug} do
       body = conn |> on(slug) |> get("/users") |> html_response(404)
       assert body =~ ~s(href="/local/hello")

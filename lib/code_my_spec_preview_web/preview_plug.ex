@@ -8,6 +8,8 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
       has a `.br` or `.gz` of it and the browser accepts that.
     * A path that matches a `live_local` route from the manifest gets the
       page shell, which mounts that view in the browser.
+    * `/`, when the app serves its home from the server (a new app does),
+      redirects to its first browser page, so a preview link opens on one.
     * Anything else needs the app's server: a "host your app" page.
     * `/__preview/events` streams `built` events, and `/__preview/preview.js`
       (in every shell) reloads the page on one and shows the badge.
@@ -87,6 +89,12 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
         |> put_resp_header("cache-control", "no-cache")
         |> send_resp(200, shell(route["view"], release["id"]))
 
+      first = path == "/" && first_page(release["routes"]) ->
+        conn
+        |> put_resp_header("location", first)
+        |> put_resp_header("cache-control", "no-cache")
+        |> send_resp(302, "")
+
       true ->
         page(
           conn,
@@ -137,6 +145,12 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
   end
 
   ## Routes
+
+  defp first_page(routes) do
+    Enum.find_value(routes, fn %{"path" => p} ->
+      if not String.contains?(p, [":", "*"]), do: p
+    end)
+  end
 
   @doc "Whether a request path matches a Phoenix route path (with `:param` and `*glob`)."
   def route_match?(route, path), do: segments_match?(split(route), split(path))
