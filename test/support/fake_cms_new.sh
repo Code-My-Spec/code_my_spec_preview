@@ -12,8 +12,17 @@ if [ "$app" = "broken" ]; then
   echo "** (Mix) generator failed for $app"
   exit 1
 fi
+if [ "$app" = "racy" ]; then
+  # The project's agent pushes to main while the app is generated.
+  url=$(git -C ../src remote get-url origin)
+  git clone -q "$url" "$path.agent" && cd "$path.agent" &&
+    echo "agent readme" > README.md && git add README.md &&
+    git -c user.name=Agent -c user.email=agent@example.com -c commit.gpgsign=false commit -q -m "Agent README" &&
+    git push -q origin HEAD:main && cd - >/dev/null && rm -rf "$path.agent"
+fi
 mkdir -p "$path/lib" "$path/.github/workflows" "$path/.git"
 echo 'raise "fake app"' > "$path/mix.exs"
 echo "generated" > "$path/lib/$app.ex"
+echo "generator readme" > "$path/README.md"
 echo "generator ci" > "$path/.github/workflows/ci.yml"
 echo "not a repo" > "$path/.git/marker"

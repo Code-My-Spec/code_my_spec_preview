@@ -118,6 +118,22 @@ defmodule CodeMySpecPreviewWeb.GenerateControllerTest do
     refute git!(~w(ls-tree -r --name-only main), bare) =~ ".git/marker"
   end
 
+  test "rebases onto a main that moved during the generate", %{conn: conn} do
+    {url, bare} = repo!(%{".github/workflows/ci.yml" => "main ci\n"})
+
+    body = conn |> post_generate(slug(), body(url, %{"app" => "racy"})) |> json_response(422)
+
+    assert body["step"] == "deps.get"
+
+    assert git!(~w(log --format=%s main), bare) ==
+             "Generate the app\nAgent README\ninit\n"
+
+    # The agent's README wins the add/add conflict; the app is all there.
+    assert git!(~w(show main:README.md), bare) == "agent readme\n"
+    assert git!(~w(show main:lib/racy.ex), bare) == "generated\n"
+    assert git!(~w(show main:.github/workflows/ci.yml), bare) == "main ci\n"
+  end
+
   test "a second generate builds without generating again", %{conn: conn} do
     {url, bare} = repo!(%{".github/workflows/ci.yml" => "main ci\n"})
     slug = slug()

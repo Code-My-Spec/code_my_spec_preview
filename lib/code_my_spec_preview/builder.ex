@@ -193,6 +193,7 @@ defmodule CodeMySpecPreview.Builder do
 
   ## Generate
 
+  @push_tries 4
   @bot ["-c", "user.name=CodeMySpec", "-c", "user.email=bot@codemyspec.com"]
 
   defp maybe_generate(slug, src, token, app, module, deadline) do
@@ -225,14 +226,42 @@ defmodule CodeMySpecPreview.Builder do
     # What main already has (its CI workflow) wins over the generator's.
     rsync = ~w(rsync -a --ignore-existing --exclude /.git) ++ [out <> "/", src <> "/"]
     commit = ["git"] ++ @bot ++ ~w(-c commit.gpgsign=false commit -q -m) ++ ["Generate the app"]
-    push = ~w(git push origin HEAD:refs/heads/main)
 
     with {:ok, _} <- step("generate", argv, gen, deadline, env: env, readable: readable),
          {:ok, _} <- step("generate", rsync, src, deadline, readable: [gen]),
          {:ok, _} <- step("generate", ~w(git add -A), src, deadline),
          {:ok, _} <- step("generate", commit, src, deadline),
-         {:ok, _} <- step("push", push, src, deadline, env: git_env(token), secret: token) do
+         :ok <- push(src, token, deadline, @push_tries) do
       {:ok, true}
+    end
+  end
+
+  # The project's agent may push to main while the app is generated. Then
+  # the push is rejected: the commit is rebased onto the new main (main's
+  # side wins any conflict, as its files win above) and pushed again.
+  defp push(src, token, deadline, tries) do
+    env = git_env(token)
+    push = ~w(git push origin HEAD:refs/heads/main)
+
+    case step("push", push, src, deadline, env: env, secret: token) do
+      {:ok, _} ->
+        :ok
+
+      {:error, _} = error when tries <= 1 ->
+        error
+
+      {:error, _} = error ->
+        rebase = ["git"] ++ @bot ++ ~w(-c commit.gpgsign=false rebase -X ours FETCH_HEAD)
+
+        with {:ok, _} <-
+               step("push", ~w(git fetch origin main), src, deadline, env: env, secret: token),
+             {:ok, _} <- step("push", rebase, src, deadline) do
+          push(src, token, deadline, tries - 1)
+        else
+          _ ->
+            step("push", ~w(git rebase --abort), src, deadline)
+            error
+        end
     end
   end
 
