@@ -80,6 +80,15 @@ defmodule CodeMySpecPreview.Store do
     end
   end
 
+  @doc """
+  Forgets `slug`'s releases. Its objects stay: other apps may share them.
+  """
+  def delete!(slug) do
+    File.rm_rf!(app_dir(slug))
+    :ets.delete(@table, slug)
+    :ok
+  end
+
   defp load_current(slug) do
     dir = app_dir(slug)
 

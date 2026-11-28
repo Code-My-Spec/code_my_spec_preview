@@ -9,6 +9,15 @@ so one server can host every app without running any of them.
   repo, compiles it, cooks the browser bundle and publishes it as a release.
   It returns the preview URL and warnings, or the failing step and its
   compiler output.
+- `POST /api/apps/:slug/generate` (same secret) is called once when a project
+  is created, with `{"app", "module", "repo_url", "token"}` (the token can
+  write the repo). If the repo's `main` has no `mix.exs`, it runs `mix cms.new`
+  in the sandbox, commits the app onto `main` as `CodeMySpec
+  <bot@codemyspec.com>` and pushes it; then it builds as above. The answer is
+  the build's, plus `"generated": true|false`; a failure's `step` may also be
+  `generate` or `push`. The token is sent as a header, never stored.
+- `DELETE /api/apps/:slug` (same secret) stops the app's builds and removes
+  its checkout and releases. It answers 204, also for an unknown app.
 - Every request on `<slug>.<domain>` is served from that app's current
   release by `CodeMySpecPreviewWeb.PreviewPlug`, cross-origin isolated, and
   the page reloads when a new build lands.
@@ -43,6 +52,7 @@ The `Dockerfile` image runs the release and the builds it starts. It reads:
 | `PREVIEW_DOMAIN`, `PREVIEW_PUBLIC_URL` | previews at `<slug>.<domain>`; the URL has `{slug}` in it |
 | `PREVIEW_WORK_DIR`, `PREVIEW_STORE_DIR` | default `/data/work`, `/data/store`; mount a volume at `/data` |
 | `PREVIEW_SANDBOX` | `bwrap` (default) or `none` |
+| `PREVIEW_GENERATOR_ARCHIVES` | Mix archives dir holding `cms_new`; the image installs it at `/opt/cms_new/archives` |
 
 Every build command runs from an empty environment and, with `bwrap`, in a
 bubblewrap sandbox that sees only the system, its own checkout and its home

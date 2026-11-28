@@ -9,6 +9,12 @@ defmodule CodeMySpecPreview.Builder do
   A source is `{:git, url, token}` (the `main` branch; the token is sent as a
   header, never written into the checkout) or `{:path, dir}` (copied; for
   development and tests).
+
+  `{:generate, url, token, app, module}` is a git source whose `main` may not
+  hold an app yet: if it has no `mix.exs`, the generator (`:generator` in
+  `CodeMySpecPreview.Config`) writes one into a temp dir, its files join what
+  `main` has, and the result is committed and pushed to `main` before the
+  build. The token must be able to write the repo.
   """
 
   require Logger
@@ -19,9 +25,20 @@ defmodule CodeMySpecPreview.Builder do
   @caches ~w(/deps /_build /local/_build)
 
   @doc """
-  Returns `{:ok, %{release: release, warnings: [String.t()]}}` or
-  `{:error, %{step: String.t(), output: String.t()}}`.
+  Returns `{:ok, %{release: release, warnings: [String.t()], generated: boolean}}`
+  or `{:error, %{step: String.t(), output: String.t()}}`.
   """
+  def build(slug, {:generate, url, token, app, module}) do
+    src = Path.join([Config.get(:work_dir), "apps", slug, "src"])
+    deadline = System.monotonic_time(:millisecond) + Config.get(:cold_timeout_ms)
+
+    with :ok <- checkout({:git, url, token}, src, deadline),
+         {:ok, generated?} <- maybe_generate(slug, src, token, app, module, deadline),
+         {:ok, result} <- build(slug, {:git, url, token}) do
+      {:ok, Map.put(result, :generated, generated?)}
+    end
+  end
+
   def build(slug, source) do
     src = Path.join([Config.get(:work_dir), "apps", slug, "src"])
     cold? = not File.dir?(Path.join(src, "_build"))
@@ -54,7 +71,13 @@ defmodule CodeMySpecPreview.Builder do
          {:ok, files} <- timed("collect", fn -> collect(src) end) do
       routes = src |> Path.join("priv/static/llv_routes.json") |> File.read!() |> JSON.decode!()
       release = Store.publish!(slug, files, routes["routes"])
-      {:ok, %{release: release, warnings: warnings(Enum.join([out | outs], "\n"))}}
+
+      {:ok,
+       %{
+         release: release,
+         warnings: warnings(Enum.join([out | outs], "\n")),
+         generated: false
+       }}
     end
   end
 
@@ -81,9 +104,12 @@ defmodule CodeMySpecPreview.Builder do
     else
       File.rm(stamp)
 
+      # Hashed after the fetch: a repo without a mix.lock (a generated app)
+      # gets one from deps.get, which the next checkout's clean removes, and
+      # then the deps must be fetched again.
       with {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline),
            {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline, cd: "local") do
-        File.write!(stamp, hash)
+        File.write!(stamp, deps_hash(src))
       end
     end
   end
@@ -126,19 +152,19 @@ defmodule CodeMySpecPreview.Builder do
   end
 
   defp checkout({:git, url, token}, src, deadline) do
-    git_env = %{
-      "GIT_TERMINAL_PROMPT" => "0",
-      "GIT_CONFIG_COUNT" => "1",
-      "GIT_CONFIG_KEY_0" => "http.extraHeader",
-      "GIT_CONFIG_VALUE_0" => "Authorization: Basic " <> Base.encode64("x-access-token:" <> token)
-    }
+    git_env = git_env(token)
 
     if File.dir?(Path.join(src, ".git")) do
       clean = ["git", "clean", "-ffdx"] ++ Enum.flat_map(@caches, &["-e", &1])
 
       with :ok <-
-             run_ok("checkout", ~w(git remote set-url origin) ++ [url], src, deadline, git_env),
-           :ok <- run_ok("checkout", ~w(git fetch --depth 1 origin main), src, deadline, git_env),
+             run_ok("checkout", ~w(git remote set-url origin) ++ [url], src, deadline, git_env,
+               secret: token
+             ),
+           :ok <-
+             run_ok("checkout", ~w(git fetch --depth 1 origin main), src, deadline, git_env,
+               secret: token
+             ),
            :ok <- run_ok("checkout", ~w(git reset --hard FETCH_HEAD), src, deadline, git_env) do
         run_ok("checkout", clean, src, deadline, git_env)
       end
@@ -146,12 +172,68 @@ defmodule CodeMySpecPreview.Builder do
       parent = Path.dirname(src)
       File.mkdir_p!(parent)
       args = ~w(git clone --depth 1 --branch main) ++ [url, src]
-      run_ok("checkout", args, parent, deadline, git_env)
+      run_ok("checkout", args, parent, deadline, git_env, secret: token)
     end
+  end
+
+  # The token travels as an HTTP header set through the environment, so git
+  # never writes it into .git/config.
+  defp git_env(token) do
+    %{
+      "GIT_TERMINAL_PROMPT" => "0",
+      "GIT_CONFIG_COUNT" => "1",
+      "GIT_CONFIG_KEY_0" => "http.extraHeader",
+      "GIT_CONFIG_VALUE_0" => "Authorization: Basic " <> Base.encode64("x-access-token:" <> token)
+    }
   end
 
   defp run_ok(name, argv, cd, deadline, extra_env, opts \\ []) do
     with {:ok, _} <- step(name, argv, cd, deadline, [env: extra_env] ++ opts), do: :ok
+  end
+
+  ## Generate
+
+  @bot ["-c", "user.name=CodeMySpec", "-c", "user.email=bot@codemyspec.com"]
+
+  defp maybe_generate(slug, src, token, app, module, deadline) do
+    if File.exists?(Path.join(src, "mix.exs")) do
+      {:ok, false}
+    else
+      gen = Path.join([Config.get(:work_dir), "apps", slug, "generate"])
+      File.rm_rf!(gen)
+      File.mkdir_p!(gen)
+
+      try do
+        generate(src, gen, token, app, module, deadline)
+      after
+        File.rm_rf!(gen)
+      end
+    end
+  end
+
+  defp generate(src, gen, token, app, module, deadline) do
+    generator = Config.get(:generator)
+    archives = generator[:archives]
+    env = if archives, do: %{"MIX_ARCHIVES" => archives}, else: %{}
+    readable = if archives, do: [archives], else: []
+    out = Path.join(gen, app)
+
+    argv =
+      generator[:command] ++
+        [out, "--app", app, "--module", module, "--no-install", "--no-version-check"]
+
+    # What main already has (its CI workflow) wins over the generator's.
+    rsync = ~w(rsync -a --ignore-existing --exclude /.git) ++ [out <> "/", src <> "/"]
+    commit = ["git"] ++ @bot ++ ~w(-c commit.gpgsign=false commit -q -m) ++ ["Generate the app"]
+    push = ~w(git push origin HEAD:refs/heads/main)
+
+    with {:ok, _} <- step("generate", argv, gen, deadline, env: env, readable: readable),
+         {:ok, _} <- step("generate", rsync, src, deadline, readable: [gen]),
+         {:ok, _} <- step("generate", ~w(git add -A), src, deadline),
+         {:ok, _} <- step("generate", commit, src, deadline),
+         {:ok, _} <- step("push", push, src, deadline, env: git_env(token), secret: token) do
+      {:ok, true}
+    end
   end
 
   ## Steps
@@ -184,11 +266,23 @@ defmodule CodeMySpecPreview.Builder do
         {:ok, out}
 
       {:error, {:exit, status, out}} ->
-        {:error, %{step: name, output: out <> "\n(exit status #{status})"}}
+        {:error, %{step: name, output: redact(out, opts[:secret]) <> "\n(exit status #{status})"}}
 
       {:error, {:timeout, out}} ->
-        {:error, %{step: name, output: out <> "\n(build stopped: over its time limit)"}}
+        {:error,
+         %{
+           step: name,
+           output: redact(out, opts[:secret]) <> "\n(build stopped: over its time limit)"
+         }}
     end
+  end
+
+  # A secret never reaches the caller, even if a command echoes it.
+  defp redact(out, nil), do: out
+
+  defp redact(out, secret) do
+    basic = Base.encode64("x-access-token:" <> secret)
+    String.replace(out, [secret, basic], "[redacted]")
   end
 
   ## Output

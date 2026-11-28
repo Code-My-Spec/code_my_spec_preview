@@ -11,6 +11,16 @@ defmodule CodeMySpecPreviewWeb.BuildController do
 
   200: `{"ok": true, "preview_url", "build_ms", "warnings", "release_id"}`.
   422: `{"ok": false, "step", "compiler_output"}`.
+
+  `POST /api/apps/:slug/generate`: called once when a project is created.
+  Body: `{"app", "module", "repo_url", "token"}`, the token able to write the
+  repo. If `main` has no `mix.exs`, generates the app (`mix cms.new`) and
+  pushes it to `main`, then builds as above, with `"generated": true|false`
+  in the 200 answer. A 422 `step` may also be `"generate"` or `"push"`.
+
+  `DELETE /api/apps/:slug`: stops the app's builds (anyone waiting on one
+  gets 422 with step `"deleted"`) and removes its checkout and releases, so
+  its preview answers "No build yet". 204, also for an app it never had.
   """
   use CodeMySpecPreviewWeb, :controller
 
@@ -21,32 +31,67 @@ defmodule CodeMySpecPreviewWeb.BuildController do
   def create(conn, %{"slug" => slug} = params) do
     with true <- Builds.valid_slug?(slug) || {:bad, "slug must be one lowercase DNS label"},
          {:ok, source} <- source(params) do
-      case Builds.build(slug, source) do
-        {:ok, result} ->
-          json(conn, %{
-            ok: true,
-            preview_url: result.preview_url,
-            build_ms: result.build_ms,
-            warnings: result.warnings,
-            release_id: result.release["id"]
-          })
-
-        {:error, %{step: step, output: output}} ->
-          conn
-          |> put_status(422)
-          |> json(%{ok: false, step: step, compiler_output: output})
-      end
+      answer(conn, Builds.build(slug, source), %{})
     else
-      {:bad, message} -> conn |> put_status(400) |> json(%{ok: false, error: message})
+      {:bad, message} -> bad(conn, message)
     end
   end
 
-  defp source(%{"repo_url" => url, "token" => token}) when is_binary(url) and is_binary(token) do
-    if Enum.any?(Config.get(:allowed_repo_prefixes), &String.starts_with?(url, &1)) and
-         not String.contains?(url, ["..", "@", "?", "#"]),
-       do: {:ok, {:git, url, token}},
-       else: {:bad, "repo_url is not an allowed repository"}
+  def generate(conn, %{"slug" => slug} = params) do
+    with true <- Builds.valid_slug?(slug) || {:bad, "slug must be one lowercase DNS label"},
+         true <-
+           matches?(params["app"], ~r/\A[a-z][a-z0-9_]*\z/) || {:bad, "app must be snake_case"},
+         true <-
+           matches?(params["module"], ~r/\A[A-Z][A-Za-z0-9]*\z/) ||
+             {:bad, "module must be CamelCase"},
+         {:ok, {:git, url, token}} <- git_source(params) do
+      source = {:generate, url, token, params["app"], params["module"]}
+
+      case Builds.build(slug, source) do
+        {:ok, result} -> answer(conn, {:ok, result}, %{generated: result.generated})
+        error -> answer(conn, error, %{})
+      end
+    else
+      {:bad, message} -> bad(conn, message)
+    end
   end
+
+  def delete(conn, %{"slug" => slug}) do
+    if Builds.valid_slug?(slug) do
+      :ok = Builds.delete(slug)
+      send_resp(conn, 204, "")
+    else
+      bad(conn, "slug must be one lowercase DNS label")
+    end
+  end
+
+  defp matches?(value, regex), do: is_binary(value) and Regex.match?(regex, value)
+
+  defp answer(conn, {:ok, result}, extra) do
+    json(
+      conn,
+      Map.merge(
+        %{
+          ok: true,
+          preview_url: result.preview_url,
+          build_ms: result.build_ms,
+          warnings: result.warnings,
+          release_id: result.release["id"]
+        },
+        extra
+      )
+    )
+  end
+
+  defp answer(conn, {:error, %{step: step, output: output}}, _extra) do
+    conn
+    |> put_status(422)
+    |> json(%{ok: false, step: step, compiler_output: output})
+  end
+
+  defp bad(conn, message), do: conn |> put_status(400) |> json(%{ok: false, error: message})
+
+  defp source(%{"repo_url" => _, "token" => _} = params), do: git_source(params)
 
   defp source(%{"path" => path}) when is_binary(path) do
     if Config.get(:allow_path_sources),
@@ -55,6 +100,16 @@ defmodule CodeMySpecPreviewWeb.BuildController do
   end
 
   defp source(_), do: {:bad, "send repo_url and token"}
+
+  defp git_source(%{"repo_url" => url, "token" => token})
+       when is_binary(url) and is_binary(token) do
+    if Enum.any?(Config.get(:allowed_repo_prefixes), &String.starts_with?(url, &1)) and
+         not String.contains?(url, ["..", "@", "?", "#"]),
+       do: {:ok, {:git, url, token}},
+       else: {:bad, "repo_url is not an allowed repository"}
+  end
+
+  defp git_source(_), do: {:bad, "send repo_url and token"}
 
   defp authenticate(conn, _opts) do
     secret = Application.fetch_env!(:code_my_spec_preview, :api_secret)

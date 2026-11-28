@@ -13,17 +13,40 @@ defmodule CodeMySpecPreview.Builds.AppServer do
   def init(slug), do: {:ok, %{slug: slug, running: nil, callers: [], queued: nil}}
 
   @impl true
+  def handle_call(:delete, _from, state) do
+    with {ref, pid, _} <- state.running do
+      Process.demonitor(ref, [:flush])
+      Process.exit(pid, :kill)
+    end
+
+    waiting = if state.queued, do: elem(state.queued, 1), else: []
+    reply = {:error, %{step: "deleted", output: "The app was deleted."}}
+    for from <- state.callers ++ waiting, do: GenServer.reply(from, reply)
+    {:stop, :normal, :ok, state}
+  end
+
   def handle_call({:build, source}, from, %{running: nil} = state) do
     {:noreply, start(%{state | callers: [from]}, source)}
   end
 
   def handle_call({:build, source}, from, %{queued: queued} = state) do
-    waiting = if queued, do: elem(queued, 1), else: []
+    {source, waiting} =
+      case queued do
+        nil -> {source, []}
+        {older, waiting} -> {newer(older, source), waiting}
+      end
+
     {:noreply, %{state | queued: {source, [from | waiting]}}}
   end
 
+  # The newest source, except that a generate never gives way to a plain
+  # build: it builds main too, and its callers wait to have the app made.
+  defp newer(_older, {:generate, _, _, _, _} = source), do: source
+  defp newer({:generate, _, _, _, _} = older, _source), do: older
+  defp newer(_older, source), do: source
+
   @impl true
-  def handle_info({ref, result}, %{running: {ref, started}} = state) do
+  def handle_info({ref, result}, %{running: {ref, _, started}} = state) do
     Process.demonitor(ref, [:flush])
     reply_all(state, result, started)
 
@@ -33,7 +56,7 @@ defmodule CodeMySpecPreview.Builds.AppServer do
     end
   end
 
-  def handle_info({:DOWN, ref, :process, _, reason}, %{running: {ref, _}} = state) do
+  def handle_info({:DOWN, ref, :process, _, reason}, %{running: {ref, _, _}} = state) do
     handle_info(
       {ref, {:error, %{step: "build", output: "Build crashed: #{inspect(reason)}"}}},
       state
@@ -46,7 +69,7 @@ defmodule CodeMySpecPreview.Builds.AppServer do
         Builder.build(state.slug, source)
       end)
 
-    %{state | running: {task.ref, System.monotonic_time(:millisecond)}}
+    %{state | running: {task.ref, task.pid, System.monotonic_time(:millisecond)}}
   end
 
   defp reply_all(state, result, started) do
@@ -54,7 +77,7 @@ defmodule CodeMySpecPreview.Builds.AppServer do
 
     reply =
       case result do
-        {:ok, %{release: release, warnings: warnings}} ->
+        {:ok, %{release: release, warnings: warnings} = result} ->
           Phoenix.PubSub.broadcast(
             CodeMySpecPreview.PubSub,
             Builds.topic(state.slug),
@@ -66,7 +89,8 @@ defmodule CodeMySpecPreview.Builds.AppServer do
              preview_url: Config.preview_url(state.slug),
              build_ms: build_ms,
              warnings: warnings,
-             release: release
+             release: release,
+             generated: Map.get(result, :generated, false)
            }}
 
         {:error, error} ->

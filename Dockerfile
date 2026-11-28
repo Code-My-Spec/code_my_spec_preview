@@ -39,6 +39,14 @@ WORKDIR /app
 RUN mix local.hex --force \
   && mix local.rebar --force
 
+# The generator behind POST /generate (`mix cms.new`), on the branch that
+# emits local/. It goes outside /data, which is a volume; Config's
+# :generator points the sandboxed build's MIX_ARCHIVES here. Pass a commit
+# as CMS_NEW_REF to pin it (a branch is cached by Docker until --no-cache).
+ARG CMS_NEW_REF=local-preview
+RUN MIX_ARCHIVES=/opt/cms_new/archives \
+  mix archive.install github Code-My-Spec/cms_new ref ${CMS_NEW_REF} --force
+
 # set build ENV
 ENV MIX_ENV="prod"
 
@@ -93,6 +101,7 @@ VOLUME /data
 WORKDIR "/app"
 ENV MIX_ENV="prod"
 COPY --from=builder --chown=preview:root /app/_build/${MIX_ENV}/rel/code_my_spec_preview ./
+COPY --from=builder /opt/cms_new /opt/cms_new
 
 USER preview
 

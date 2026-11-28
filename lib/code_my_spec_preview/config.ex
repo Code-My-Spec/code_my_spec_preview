@@ -16,6 +16,10 @@ defmodule CodeMySpecPreview.Config do
     * `:build_env`: the whole environment a build runs with.
     * `:allow_path_sources`: whether a build may copy a local directory
       instead of cloning. Development and tests only.
+    * `:generator`: how `POST /generate` makes a new app. `:command` is the
+      argv before the path and flags (`mix cms.new`); `:archives`, when set,
+      is the Mix archives dir that holds `cms_new` (`MIX_ARCHIVES`, mounted
+      read-only into the sandbox), else the build's `HOME/.mix/archives`.
   """
 
   def get(key),

@@ -12,5 +12,7 @@ defmodule CodeMySpecPreviewWeb.Router do
     pipe_through :api
 
     post "/apps/:slug/builds", BuildController, :create
+    post "/apps/:slug/generate", BuildController, :generate
+    delete "/apps/:slug", BuildController, :delete
   end
 end

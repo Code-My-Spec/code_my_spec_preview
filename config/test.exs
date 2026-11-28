@@ -19,6 +19,12 @@ config :phoenix,
 
 config :code_my_spec_preview, :previews,
   work_dir: Path.join(System.tmp_dir!(), "cms_preview_test/work"),
-  store_dir: Path.join(System.tmp_dir!(), "cms_preview_test/store_#{System.os_time()}")
+  store_dir: Path.join(System.tmp_dir!(), "cms_preview_test/store_#{System.os_time()}"),
+  # Generate tests push to local bare repos and use a stand-in generator.
+  allowed_repo_prefixes: [
+    "https://github.com/Code-My-Spec/",
+    "file://" <> Path.join(System.tmp_dir!(), "cms_preview_test/repos/")
+  ],
+  generator: [command: [Path.expand("../test/support/fake_cms_new.sh", __DIR__)], archives: nil]
 
 config :code_my_spec_preview, :api_secret, "test-secret"

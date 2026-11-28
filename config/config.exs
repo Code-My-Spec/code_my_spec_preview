@@ -46,7 +46,8 @@ config :code_my_spec_preview, :previews,
     "LANG" => "C.UTF-8"
   },
   allowed_repo_prefixes: ["https://github.com/Code-My-Spec/"],
-  allow_path_sources: false
+  allow_path_sources: false,
+  generator: [command: ~w(mix cms.new), archives: nil]
 
 # The shared secret CodeMySpec sends to the build API. Set in runtime.exs.
 config :code_my_spec_preview, :api_secret, nil

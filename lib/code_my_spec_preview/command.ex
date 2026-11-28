@@ -42,8 +42,33 @@ defmodule CodeMySpecPreview.Command do
         cd: cd
       ])
 
+    reaper = reaper(port)
     deadline = System.monotonic_time(:millisecond) + timeout
-    collect(port, deadline, [])
+
+    try do
+      collect(port, deadline, [])
+    after
+      send(reaper, :done)
+    end
+  end
+
+  # If the caller is killed mid-command (an app deleted mid-build), the OS
+  # process would outlive it: this kills it then.
+  defp reaper(port) do
+    owner = self()
+    {:os_pid, pid} = Port.info(port, :os_pid)
+
+    spawn(fn ->
+      ref = Process.monitor(owner)
+
+      receive do
+        :done ->
+          :ok
+
+        {:DOWN, ^ref, _, _, _} ->
+          System.cmd("kill", ["-KILL", to_string(pid)], stderr_to_stdout: true)
+      end
+    end)
   end
 
   defp collect(port, deadline, acc) do
