@@ -36,8 +36,8 @@ rebuilds in about 10s.
     mix setup
     mix phx.server
 
-Builds use the `phoenix_browser` checkout next to this one
-(`PREVIEW_PHOENIX_BROWSER` overrides it). Previews are at
+Builds use `phoenix_browser/` from this repo (`PREVIEW_PHOENIX_BROWSER`
+overrides it). Previews are at
 `http://<slug>.localhost:4100` (`PORT` changes the port), and builds may copy
 a local directory:
 
@@ -59,7 +59,7 @@ The `Dockerfile` image runs the release and the builds it starts. It reads:
 | `PREVIEW_WORK_DIR`, `PREVIEW_STORE_DIR` | default `/data/work`, `/data/store`; mount a volume at `/data` |
 | `PREVIEW_SANDBOX` | `bwrap` (default) or `none` |
 | `PREVIEW_GENERATOR_ARCHIVES` | Mix archives dir holding `cms_new`; the image installs it at `/opt/cms_new/archives` |
-| `PREVIEW_PHOENIX_BROWSER` | the `phoenix_browser` checkout builds add as a dep; the image copies it to `/opt/phoenix_browser` from the `phoenix_browser` build context |
+| `PREVIEW_PHOENIX_BROWSER` | the `phoenix_browser` dir builds add as a dep; the image copies this repo's to `/opt/phoenix_browser` |
 
 Every build command runs from an empty environment and, with `bwrap`, in a
 bubblewrap sandbox that sees only the system, its own checkout and its home

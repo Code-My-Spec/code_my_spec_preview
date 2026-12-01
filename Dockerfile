@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # This file is based on these images:
 #
 #   - https://hub.docker.com/r/hexpm/elixir/tags - for the builder image
@@ -103,9 +102,8 @@ WORKDIR "/app"
 ENV MIX_ENV="prod"
 COPY --from=builder --chown=preview:root /app/_build/${MIX_ENV}/rel/code_my_spec_preview ./
 COPY --from=builder /opt/cms_new /opt/cms_new
-# phoenix_browser, which every build adds to the app as a path dep. Pass it
-# as a build context: --build-context phoenix_browser=../phoenix_browser
-COPY --from=phoenix_browser --exclude=_build --exclude=deps . /opt/phoenix_browser
+# phoenix_browser, which every build adds to the app as a path dep.
+COPY phoenix_browser /opt/phoenix_browser
 
 USER preview
 
