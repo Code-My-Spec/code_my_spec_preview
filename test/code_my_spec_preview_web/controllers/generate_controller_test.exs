@@ -91,7 +91,15 @@ defmodule CodeMySpecPreviewWeb.GenerateControllerTest do
   end
 
   test "skips generating when main already has a mix.exs", %{conn: conn} do
-    {url, bare} = repo!(%{"mix.exs" => ~s(raise "existing app"\n)})
+    mix = """
+    defmodule Existing.MixProject do
+      use Mix.Project
+      def project, do: raise("existing app")
+      defp deps, do: []
+    end
+    """
+
+    {url, bare} = repo!(%{"mix.exs" => mix})
 
     body = conn |> post_generate(slug(), body(url)) |> json_response(422)
 

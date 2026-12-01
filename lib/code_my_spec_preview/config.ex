@@ -9,13 +9,14 @@ defmodule CodeMySpecPreview.Config do
     * `:store_dir`: built files by content hash, and each app's releases.
     * `:timeout_ms`: a build's deadline. `:cold_timeout_ms` is the deadline
       for an app's first build, which compiles every dep.
-    * `:max_output_bytes`: the most an app's own files may add up to as
-      sent, counting the brotli copy where there is one (PGlite, the same
-      for every app, doesn't count).
+    * `:max_output_bytes`: the most a build's files may add up to as sent,
+      counting the brotli copy where there is one.
     * `:sandbox`: see `CodeMySpecPreview.Sandbox`.
     * `:build_env`: the whole environment a build runs with.
     * `:allow_path_sources`: whether a build may copy a local directory
       instead of cloning. Development and tests only.
+    * `:phoenix_browser`: the phoenix_browser checkout each build adds to
+      the app as a path dep (read-only in the sandbox).
     * `:generator`: how `POST /generate` makes a new app. `:command` is the
       argv before the path and flags (`mix cms.new`); `:archives`, when set,
       is the Mix archives dir that holds `cms_new` (`MIX_ARCHIVES`, mounted

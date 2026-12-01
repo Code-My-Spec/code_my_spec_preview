@@ -6,13 +6,11 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
 
     * A file in the release is sent as is, pre-compressed when the release
       has a `.br` or `.gz` of it and the browser accepts that.
-    * A path that matches a `live_local` route from the manifest gets the
-      page shell, which mounts that view in the browser.
-    * `/`, when the app serves its home from the server (a new app does),
-      redirects to its first browser page, so a preview link opens on one.
-    * Anything else needs the app's server: a "host your app" page.
+    * Any other path gets the release's `index.html`: the host page that
+      boots the whole app in the browser (see `phoenix_browser`), which then
+      answers that path itself.
     * `/__preview/events` streams `built` events, and `/__preview/preview.js`
-      (in every shell) reloads the page on one and shows the badge.
+      (added to the host page) reloads the page on one and shows the badge.
 
   Every response is cross-origin isolated (COOP/COEP), which Popcorn needs,
   and embeddable from another origin (CORP), which the preview pane needs.
@@ -71,7 +69,7 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
 
   defp serve(conn, slug) do
     case Store.current(slug) do
-      nil -> page(conn, 404, "No build yet", "This app hasn't built successfully yet.", [])
+      nil -> page(conn, 404, "No build yet", "This app hasn't built successfully yet.")
       release -> serve_release(conn, release)
     end
   end
@@ -83,26 +81,14 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
       hash = release["files"][path] ->
         send_object(conn, release, path, hash)
 
-      route = Enum.find(release["routes"], &route_match?(&1["path"], path)) ->
+      hash = release["files"]["/index.html"] ->
         conn
         |> put_resp_content_type("text/html")
         |> put_resp_header("cache-control", "no-cache")
-        |> send_resp(200, shell(route["view"], release["id"]))
-
-      first = path == "/" && first_page(release["routes"]) ->
-        conn
-        |> put_resp_header("location", first)
-        |> put_resp_header("cache-control", "no-cache")
-        |> send_resp(302, "")
+        |> send_resp(200, host_page(File.read!(Store.object_path(hash)), release["id"]))
 
       true ->
-        page(
-          conn,
-          404,
-          "This page needs a server",
-          "Previews run in your browser, so they can only show the app's local pages. Host your app to serve the rest.",
-          release["routes"]
-        )
+        page(conn, 404, "Not found", "This build has no page to open.")
     end
   end
 
@@ -144,25 +130,6 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
     end
   end
 
-  ## Routes
-
-  defp first_page(routes) do
-    Enum.find_value(routes, fn %{"path" => p} ->
-      if not String.contains?(p, [":", "*"]), do: p
-    end)
-  end
-
-  @doc "Whether a request path matches a Phoenix route path (with `:param` and `*glob`)."
-  def route_match?(route, path), do: segments_match?(split(route), split(path))
-
-  defp split(path), do: String.split(path, "/", trim: true)
-
-  defp segments_match?([], []), do: true
-  defp segments_match?(["*" <> _], _rest), do: true
-  defp segments_match?([":" <> _ | route], [_ | path]), do: segments_match?(route, path)
-  defp segments_match?([seg | route], [seg | path]), do: segments_match?(route, path)
-  defp segments_match?(_, _), do: false
-
   ## Reload events
 
   defp events(conn, slug) do
@@ -199,37 +166,18 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
 
   ## Pages
 
-  defp shell(view, release_id) do
-    """
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="csrf-token" content="preview" />
-        <meta name="preview-release" content="#{esc(release_id)}" />
-        <title>Preview</title>
-        <link rel="stylesheet" href="/assets/css/app.css" />
-        <script defer type="module" src="/assets/js/app.js"></script>
-        <script defer src="/__preview/preview.js"></script>
-      </head>
-      <body>
-        <div id="main-llv-hook" data-pop-view="#{esc(view)}" data-pop-id="main" data-pop-main>
-          <div id="main-llv-root" data-pop-root data-pop-ssr="false"></div>
-        </div>
-      </body>
-    </html>
-    """
+  # The release id lets preview.js tell a page that missed a build.
+  defp host_page(html, release_id) do
+    tags =
+      ~s(<meta name="preview-release" content="#{esc(release_id)}" />) <>
+        ~s(<script defer src="/__preview/preview.js"></script>)
+
+    if html =~ "</head>",
+      do: String.replace(html, "</head>", tags <> "</head>", global: false),
+      else: tags <> html
   end
 
-  defp page(conn, status, title, body, routes) do
-    links =
-      for %{"path" => p} <- routes, not String.contains?(p, [":", "*"]) do
-        ~s(<li><a href="#{esc(p)}">#{esc(p)}</a></li>)
-      end
-
-    list = if links == [], do: "", else: "<p>Pages you can open here:</p><ul>#{links}</ul>"
-
+  defp page(conn, status, title, body) do
     html = """
     <!DOCTYPE html>
     <html lang="en">
@@ -248,7 +196,7 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
         <script defer src="/__preview/preview.js"></script>
       </head>
       <body>
-        <main><h1>#{esc(title)}</h1><p>#{esc(body)}</p>#{list}</main>
+        <main><h1>#{esc(title)}</h1><p>#{esc(body)}</p></main>
       </body>
     </html>
     """

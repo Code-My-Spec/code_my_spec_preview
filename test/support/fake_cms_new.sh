@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for `mix cms.new PATH --app APP --module MODULE ...` in tests:
-# writes a tiny app whose mix.exs fails, so the build after it stops fast.
+# writes a tiny app whose mix.exs fails (after the builder adds
+# phoenix_browser to its deps), so the build after it stops fast.
 path=$1
 app=$3
 if [ "$app" = "slow" ]; then
@@ -21,7 +22,15 @@ if [ "$app" = "racy" ]; then
     git push -q origin HEAD:main && cd - >/dev/null && rm -rf "$path.agent"
 fi
 mkdir -p "$path/lib" "$path/.github/workflows" "$path/.git"
-echo 'raise "fake app"' > "$path/mix.exs"
+cat > "$path/mix.exs" <<'EOF'
+defmodule Fake.MixProject do
+  use Mix.Project
+  def project, do: raise("fake app")
+  defp deps do
+    []
+  end
+end
+EOF
 echo "generated" > "$path/lib/$app.ex"
 echo "generator readme" > "$path/README.md"
 echo "generator ci" > "$path/.github/workflows/ci.yml"

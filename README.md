@@ -1,12 +1,15 @@
 # CodeMySpecPreview
 
-Builds and serves previews of CodeMySpec apps. A preview runs the app's
-`local/` LiveViews in the visitor's browser (LocalLiveView on Popcorn, with
-Ecto on PGlite from [llv_pglite](https://github.com/Code-My-Spec/llv_pglite)),
-so one server can host every app without running any of them.
+Builds and serves previews of CodeMySpec apps. A preview runs the whole app,
+a regular Phoenix app, in the visitor's browser: `phoenix_browser` builds it
+for the BEAM on Popcorn (WebAssembly), answers its requests through a Service
+Worker and puts its Ecto repos on PGlite saved to IndexedDB. One server hosts
+every app without running any of them.
 
 - `POST /api/apps/:slug/builds` (bearer shared secret) checks out the app's
-  repo, compiles it, cooks the browser bundle and publishes it as a release.
+  repo, adds `phoenix_browser` to its deps (in the checkout only), runs
+  `MIX_ENV=prod mix phoenix_browser.build` and publishes the output as a
+  release.
   It returns the preview URL and warnings, or the failing step and its
   compiler output.
 - `POST /api/apps/:slug/generate` (same secret) is called once when a project
@@ -19,21 +22,24 @@ so one server can host every app without running any of them.
 - `DELETE /api/apps/:slug` (same secret) stops the app's builds and removes
   its checkout and releases. It answers 204, also for an unknown app.
 - Every request on `<slug>.<domain>` is served from that app's current
-  release by `CodeMySpecPreviewWeb.PreviewPlug`, cross-origin isolated, and
-  the page reloads when a new build lands.
+  release by `CodeMySpecPreviewWeb.PreviewPlug`, cross-origin isolated: a
+  file if the release has it, else the host page that boots the app. The
+  page reloads when a new build lands.
 
 Builds per app run one at a time, and requests that arrive during a build
 share the next one. Each app keeps its checkout, `deps` and `_build`, so only
-its first build compiles everything (about 100s); after that a change
-rebuilds in about 2s on Linux.
+its first build compiles everything (about a minute); after that a change
+rebuilds in about 10s.
 
 ## Development
 
     mix setup
     mix phx.server
 
-Previews are at `http://<slug>.localhost:4100`, and builds may copy a local
-directory:
+Builds use the `phoenix_browser` checkout next to this one
+(`PREVIEW_PHOENIX_BROWSER` overrides it). Previews are at
+`http://<slug>.localhost:4100` (`PORT` changes the port), and builds may copy
+a local directory:
 
     curl -X POST localhost:4100/api/apps/demo/builds \
       -H 'authorization: Bearer dev-preview-secret' \
@@ -53,6 +59,7 @@ The `Dockerfile` image runs the release and the builds it starts. It reads:
 | `PREVIEW_WORK_DIR`, `PREVIEW_STORE_DIR` | default `/data/work`, `/data/store`; mount a volume at `/data` |
 | `PREVIEW_SANDBOX` | `bwrap` (default) or `none` |
 | `PREVIEW_GENERATOR_ARCHIVES` | Mix archives dir holding `cms_new`; the image installs it at `/opt/cms_new/archives` |
+| `PREVIEW_PHOENIX_BROWSER` | the `phoenix_browser` checkout builds add as a dep; the image copies it to `/opt/phoenix_browser` from the `phoenix_browser` build context |
 
 Every build command runs from an empty environment and, with `bwrap`, in a
 bubblewrap sandbox that sees only the system, its own checkout and its home

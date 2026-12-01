@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # This file is based on these images:
 #
 #   - https://hub.docker.com/r/hexpm/elixir/tags - for the builder image
@@ -39,11 +40,11 @@ WORKDIR /app
 RUN mix local.hex --force \
   && mix local.rebar --force
 
-# The generator behind POST /generate (`mix cms.new`), on the branch that
-# emits local/. It goes outside /data, which is a volume; Config's
+# The generator behind POST /generate (`mix cms.new`). It goes outside
+# /data, which is a volume; Config's
 # :generator points the sandboxed build's MIX_ARCHIVES here. Pass a commit
 # as CMS_NEW_REF to pin it (a branch is cached by Docker until --no-cache).
-ARG CMS_NEW_REF=local-preview
+ARG CMS_NEW_REF=main
 RUN MIX_ARCHIVES=/opt/cms_new/archives \
   mix archive.install github Code-My-Spec/cms_new ref ${CMS_NEW_REF} --force
 
@@ -102,6 +103,9 @@ WORKDIR "/app"
 ENV MIX_ENV="prod"
 COPY --from=builder --chown=preview:root /app/_build/${MIX_ENV}/rel/code_my_spec_preview ./
 COPY --from=builder /opt/cms_new /opt/cms_new
+# phoenix_browser, which every build adds to the app as a path dep. Pass it
+# as a build context: --build-context phoenix_browser=../phoenix_browser
+COPY --from=phoenix_browser --exclude=_build --exclude=deps . /opt/phoenix_browser
 
 USER preview
 

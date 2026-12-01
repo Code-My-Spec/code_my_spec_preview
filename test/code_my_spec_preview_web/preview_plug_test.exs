@@ -15,13 +15,12 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
 
     files = %{
       "/assets/js/app.js" => write.("app.js", "console.log('plain')"),
-      "/assets/js/app.js.br" => write.("app.js.br", "brotli bytes")
+      "/assets/js/app.js.br" => write.("app.js.br", "brotli bytes"),
+      "/index.html" =>
+        write.("index.html", "<html><head><title>Host</title></head><body></body></html>")
     }
 
-    Store.publish!(slug, files, [
-      %{"path" => "/local/hello", "view" => "HelloLocal"},
-      %{"path" => "/local/posts/:id", "view" => "PostLocal"}
-    ])
+    Store.publish!(slug, files, [])
   end
 
   defp on(conn, slug), do: %{conn | host: slug <> ".localhost"}
@@ -33,13 +32,6 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
       assert PreviewPlug.slug("a.b.localhost") == nil
       assert PreviewPlug.slug("Demo.localhost") == nil
     end
-
-    test "route_match?/2 handles params and globs" do
-      assert PreviewPlug.route_match?("/local/posts/:id", "/local/posts/7")
-      refute PreviewPlug.route_match?("/local/posts/:id", "/local/posts")
-      assert PreviewPlug.route_match?("/local/*rest", "/local/a/b")
-      refute PreviewPlug.route_match?("/local/hello", "/local/hello/x")
-    end
   end
 
   describe "serving a release" do
@@ -49,10 +41,13 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
       %{slug: slug}
     end
 
-    test "a live_local route gets the shell, cross-origin isolated", %{conn: conn, slug: slug} do
-      conn = conn |> on(slug) |> get("/local/posts/42")
+    test "any other path gets the host page, cross-origin isolated", %{conn: conn, slug: slug} do
+      conn = conn |> on(slug) |> get("/todos/42/edit")
 
-      assert html_response(conn, 200) =~ ~s(data-pop-view="PostLocal")
+      html = html_response(conn, 200)
+      assert html =~ "<title>Host</title>"
+      assert html =~ ~s(<script defer src="/__preview/preview.js"></script></head>)
+      assert html =~ ~s(name="preview-release")
       assert get_resp_header(conn, "cross-origin-opener-policy") == ["same-origin"]
       assert get_resp_header(conn, "cross-origin-embedder-policy") == ["require-corp"]
       assert get_resp_header(conn, "cross-origin-resource-policy") == ["cross-origin"]
@@ -81,25 +76,8 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
       assert cached.status == 304
     end
 
-    test "the root opens the first browser page when the app has no local /", %{
-      conn: conn,
-      slug: slug
-    } do
-      conn = conn |> on(slug) |> get("/")
-      assert redirected_to(conn, 302) == "/local/hello"
-      assert build_conn() |> on(slug) |> get("/local/hello") |> html_response(200)
-    end
-
-    test "a local / is served, not redirected", %{conn: conn} do
-      slug = "root-#{System.unique_integer([:positive])}"
-      Store.publish!(slug, %{}, [%{"path" => "/", "view" => "HomeLocal"}])
-      assert conn |> on(slug) |> get("/") |> html_response(200) =~ "HomeLocal"
-    end
-
-    test "a path that needs the app's server lists the preview pages", %{conn: conn, slug: slug} do
-      body = conn |> on(slug) |> get("/users") |> html_response(404)
-      assert body =~ ~s(href="/local/hello")
-      refute body =~ "/local/posts/:id"
+    test "the root gets the host page too", %{conn: conn, slug: slug} do
+      assert conn |> on(slug) |> get("/") |> html_response(200) =~ "<title>Host</title>"
     end
   end
 

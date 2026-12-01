@@ -1,7 +1,10 @@
 defmodule CodeMySpecPreview.Builder do
   @moduledoc """
-  Builds one app: checks it out, compiles it, cooks its `local/` bundle and
-  writes the route manifest, then stores the output as a release.
+  Builds one app: checks it out, adds `phoenix_browser` to its deps (in the
+  checkout only), and runs `mix phoenix_browser.build`, which turns the
+  regular Phoenix app into static files that run it whole in the browser
+  (the BEAM on Popcorn, its repos on PGlite). The output is stored as a
+  release.
 
   Each app keeps its checkout, `deps` and `_build` between builds under
   `<work_dir>/apps/<slug>/src`, so only the first build compiles every dep.
@@ -22,7 +25,7 @@ defmodule CodeMySpecPreview.Builder do
   alias CodeMySpecPreview.{Command, Config, Store}
 
   # Build caches the checkout keeps across `git clean`.
-  @caches ~w(/deps /_build /local/_build)
+  @caches ~w(/deps /_build)
 
   @doc """
   Returns `{:ok, %{release: release, warnings: [String.t()], generated: boolean}}`
@@ -45,39 +48,57 @@ defmodule CodeMySpecPreview.Builder do
     timeout = if cold?, do: Config.get(:cold_timeout_ms), else: Config.get(:timeout_ms)
     deadline = System.monotonic_time(:millisecond) + timeout
 
+    dist = Path.join(src, "_build/preview_dist")
+
     with :ok <- checkout(source, src, deadline),
+         :ok <- add_phoenix_browser(src),
          :ok <- deps(slug, src, deadline),
          {:ok, out} <-
            step(
              "compile",
-             ~w(mix do tailwind.install --if-missing + esbuild.install --if-missing + compile + llv.assets + llv.manifest),
+             ~w(mix do tailwind.install --if-missing + esbuild.install --if-missing + compile),
              src,
              deadline
            ),
-         # The app's CSS/JS and the local project's Wasm bundle don't depend
-         # on each other, so they build side by side. The cook compiles
-         # local/, so its errors are compile errors.
-         {:ok, outs} <-
-           parallel([
-             fn -> step("assets", ~w(mix assets.build), src, deadline) end,
-             fn ->
-               out_dir = Path.join(src, "priv/static/assets/js/popcorn")
-
-               step("compile", ["mix", "popcorn.cook", "--out-dir", out_dir], src, deadline,
-                 cd: "local"
-               )
-             end
-           ]),
-         {:ok, files} <- timed("collect", fn -> collect(src) end) do
-      routes = src |> Path.join("priv/static/llv_routes.json") |> File.read!() |> JSON.decode!()
-      release = Store.publish!(slug, files, routes["routes"])
+         {:ok, build_out} <-
+           step("build", ["mix", "phoenix_browser.build", "--out-dir", dist], src, deadline),
+         {:ok, files} <- timed("collect", fn -> collect(dist) end) do
+      release = Store.publish!(slug, files, [])
 
       {:ok,
        %{
          release: release,
-         warnings: warnings(Enum.join([out | outs], "\n")),
+         warnings: warnings(out <> "\n" <> build_out),
          generated: false
        }}
+    end
+  end
+
+  # The start of mix.exs's deps list: `defp deps do [` or `defp deps, do: [`.
+  @deps_list ~r/defp deps(,\s*do:|\s+do)\s*\[/
+
+  # The app as generated knows nothing of the browser build: the dep is
+  # added to the checkout's mix.exs, which the next checkout restores.
+  defp add_phoenix_browser(src) do
+    mix = Path.join(src, "mix.exs")
+    dep = "{:phoenix_browser, path: #{inspect(Config.get(:phoenix_browser))}},"
+    source = File.read!(mix)
+
+    cond do
+      source =~ "{:phoenix_browser," ->
+        :ok
+
+      source =~ @deps_list ->
+        source = Regex.replace(@deps_list, source, &(&1 <> "\n      " <> dep), global: false)
+
+        File.write!(mix, source)
+
+      true ->
+        {:error,
+         %{
+           step: "deps.get",
+           output: "mix.exs has no `defp deps do [ ... ]` to add phoenix_browser to."
+         }}
     end
   end
 
@@ -92,13 +113,12 @@ defmodule CodeMySpecPreview.Builder do
   # `deps.get` asks Hex and GitHub every time, which costs seconds, so it
   # only runs when the deps could have changed: when a mix.exs or mix.lock
   # differs from the last successful fetch.
-  @dep_files ~w(mix.exs mix.lock local/mix.exs)
+  @dep_files ~w(mix.exs mix.lock)
 
   defp deps(slug, src, deadline) do
     stamp = Path.join([Config.get(:work_dir), "apps", slug, "deps.hash"])
     hash = deps_hash(src)
 
-    # local/ shares the app's deps/ and mix.lock.
     if File.read(stamp) == {:ok, hash} and File.dir?(Path.join(src, "deps")) do
       :ok
     else
@@ -107,8 +127,7 @@ defmodule CodeMySpecPreview.Builder do
       # Hashed after the fetch: a repo without a mix.lock (a generated app)
       # gets one from deps.get, which the next checkout's clean removes, and
       # then the deps must be fetched again.
-      with {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline),
-           {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline, cd: "local") do
+      with {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline) do
         File.write!(stamp, deps_hash(src))
       end
     end
@@ -125,16 +144,6 @@ defmodule CodeMySpecPreview.Builder do
     case File.read(path) do
       {:ok, data} -> data
       _ -> ""
-    end
-  end
-
-  # Runs the steps at once; the first failure (in list order) wins.
-  defp parallel(steps) do
-    results = steps |> Enum.map(&Task.async/1) |> Task.await_many(:infinity)
-
-    case Enum.find(results, &match?({:error, _}, &1)) do
-      nil -> {:ok, Enum.map(results, fn {:ok, out} -> out end)}
-      error -> error
     end
   end
 
@@ -267,12 +276,12 @@ defmodule CodeMySpecPreview.Builder do
 
   ## Steps
 
-  # `cd` is the app's checkout, which the build may write; `opts[:cd]` runs
-  # the command in a directory under it.
+  # `src` is the app's checkout, which the build may write and runs in. The
+  # build is prod: dev's code reloader and live reload can't run in the
+  # browser.
   defp step(name, argv, src, deadline, opts \\ []) do
     extra_env = Keyword.get(opts, :env, %{})
-    cd = if sub = opts[:cd], do: Path.join(src, sub), else: src
-    env = Config.get(:build_env) |> Map.merge(%{"MIX_ENV" => "dev"}) |> Map.merge(extra_env)
+    env = Config.get(:build_env) |> Map.merge(%{"MIX_ENV" => "prod"}) |> Map.merge(extra_env)
     timeout = deadline - System.monotonic_time(:millisecond)
     work = Path.join(Config.get(:work_dir), "home")
 
@@ -280,11 +289,11 @@ defmodule CodeMySpecPreview.Builder do
 
     result =
       Command.run(argv,
-        cd: cd,
+        cd: src,
         env: env,
         timeout: max(timeout, 0),
         writable: [src, work],
-        readable: Keyword.get(opts, :readable, [])
+        readable: Keyword.get(opts, :readable, []) ++ toolchain(env)
       )
 
     took = System.monotonic_time(:millisecond) - started
@@ -306,6 +315,11 @@ defmodule CodeMySpecPreview.Builder do
     end
   end
 
+  # phoenix_browser, and a local Popcorn checkout if the env points at one.
+  defp toolchain(env) do
+    [Config.get(:phoenix_browser) | List.wrap(env["PHOENIX_BROWSER_POPCORN_PATH"])]
+  end
+
   # A secret never reaches the caller, even if a command echoes it.
   defp redact(out, nil), do: out
 
@@ -316,14 +330,12 @@ defmodule CodeMySpecPreview.Builder do
 
   ## Output
 
-  # priv/static is served at /, PGlite (from the llv_pglite dep) at /pglite.
-  defp collect(src) do
-    static = Path.join(src, "priv/static")
-    pglite = Path.join(src, "deps/llv_pglite/priv/static/pglite")
-    own = files_under(static)
+  # The build's output is served at /.
+  defp collect(dist) do
+    all = files_under(dist)
     # What a visitor downloads: the brotli copy where the build made one.
     size =
-      own
+      all
       |> Enum.reject(&compressed?/1)
       |> Enum.map(&File.stat!(if File.exists?(&1 <> ".br"), do: &1 <> ".br", else: &1).size)
       |> Enum.sum()
@@ -338,16 +350,7 @@ defmodule CodeMySpecPreview.Builder do
            "The app's files add up to #{mb(size)}, over the #{mb(max)} a preview may send (brotli-compressed where possible)."
        }}
     else
-      files =
-        Map.new(own, &{"/" <> Path.relative_to(&1, static), Store.put_file!(&1)})
-        |> Map.merge(
-          Map.new(
-            files_under(pglite),
-            &{"/pglite/" <> Path.relative_to(&1, pglite), Store.put_file!(&1)}
-          )
-        )
-
-      {:ok, files}
+      {:ok, Map.new(all, &{"/" <> Path.relative_to(&1, dist), Store.put_file!(&1)})}
     end
   end
 
@@ -384,8 +387,8 @@ defmodule CodeMySpecPreview.Builder do
         end
       end)
 
-    # local/ and the app compile the same files, so a warning can appear
-    # twice, once with an "(app vsn)" prefix on its location.
+    # A warning can appear twice, once with an "(app vsn)" prefix on its
+    # location (an umbrella or path dep compiled twice).
     done
     |> close(open)
     |> Enum.reverse()

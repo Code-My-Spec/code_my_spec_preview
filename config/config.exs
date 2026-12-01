@@ -38,7 +38,7 @@ config :code_my_spec_preview, :previews,
   store_dir: "/tmp/cms_preview/store",
   timeout_ms: 60_000,
   cold_timeout_ms: 900_000,
-  max_output_bytes: 25_000_000,
+  max_output_bytes: 30_000_000,
   sandbox: :none,
   build_env: %{
     "PATH" => System.get_env("PATH", "/usr/bin:/bin"),
@@ -47,6 +47,8 @@ config :code_my_spec_preview, :previews,
   },
   allowed_repo_prefixes: ["https://github.com/Code-My-Spec/"],
   allow_path_sources: false,
+  phoenix_browser:
+    System.get_env("PREVIEW_PHOENIX_BROWSER", Path.expand("../../phoenix_browser", __DIR__)),
   generator: [command: ~w(mix cms.new), archives: nil]
 
 # The shared secret CodeMySpec sends to the build API. Set in runtime.exs.
