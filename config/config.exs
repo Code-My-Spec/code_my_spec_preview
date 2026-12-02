@@ -49,7 +49,9 @@ config :code_my_spec_preview, :previews,
   allow_path_sources: false,
   phoenix_browser:
     System.get_env("PREVIEW_PHOENIX_BROWSER", Path.expand("../phoenix_browser", __DIR__)),
-  generator: [command: ~w(mix cms.new), archives: nil]
+  generator: [command: ~w(mix cms.new), archives: nil],
+  shared_url: "http://localhost:4100/__shared/",
+  seed: false
 
 # The shared secret CodeMySpec sends to the build API. Set in runtime.exs.
 config :code_my_spec_preview, :api_secret, nil

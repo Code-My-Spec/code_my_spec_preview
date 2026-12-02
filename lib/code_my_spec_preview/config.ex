@@ -21,6 +21,11 @@ defmodule CodeMySpecPreview.Config do
       argv before the path and flags (`mix cms.new`); `:archives`, when set,
       is the Mix archives dir that holds `cms_new` (`MIX_ARCHIVES`, mounted
       read-only into the sandbox), else the build's `HOME/.mix/archives`.
+    * `:shared_url`: where every preview fetches the big runtime files
+      (see `CodeMySpecPreview.Shared`), or nil to serve them per app.
+    * `:seed`: whether an app's first build starts from the template's
+      compiled deps (see `CodeMySpecPreview.Builder.build_seed/0`). Needs
+      the bwrap sandbox.
   """
 
   def get(key),

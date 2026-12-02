@@ -14,6 +14,10 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
 
   Every response is cross-origin isolated (COOP/COEP), which Popcorn needs,
   and embeddable from another origin (CORP), which the preview pane needs.
+
+  On any host, `/__shared/<sha256>/<name>` is a stored file every preview
+  fetches from the same URL (see `CodeMySpecPreview.Shared`): immutable, and
+  readable cross-origin.
   """
   @behaviour Plug
 
@@ -27,6 +31,12 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
   def init(opts), do: opts
 
   @impl true
+  def call(%{path_info: ["__shared", hash, name]} = conn, _opts) do
+    if Config.get(:shared_url) && hash =~ ~r/\A[0-9a-f]{64}\z/,
+      do: conn |> shared(hash, name) |> halt(),
+      else: conn
+  end
+
   def call(conn, _opts) do
     case slug(conn.host) do
       nil -> conn
@@ -127,6 +137,35 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
 
       true ->
         {hash, nil}
+    end
+  end
+
+  defp shared(%{method: method} = conn, _hash, _name) when method not in ["GET", "HEAD"],
+    do: send_resp(conn, 405, "")
+
+  defp shared(conn, hash, name) do
+    path = Store.object_path(hash)
+    br = path <> ".br"
+    accept = conn |> get_req_header("accept-encoding") |> Enum.join(",")
+
+    conn =
+      conn
+      |> put_resp_content_type(MIME.from_path(name), nil)
+      |> put_resp_header("cache-control", "public, max-age=31536000, immutable")
+      |> put_resp_header("access-control-allow-origin", "*")
+      |> put_resp_header("cross-origin-resource-policy", "cross-origin")
+      |> put_resp_header("x-content-type-options", "nosniff")
+      |> put_resp_header("vary", "accept-encoding")
+
+    cond do
+      accept =~ "br" and File.exists?(br) ->
+        conn |> put_resp_header("content-encoding", "br") |> send_file(200, br)
+
+      File.exists?(path) ->
+        send_file(conn, 200, path)
+
+      true ->
+        conn |> put_resp_header("cache-control", "no-store") |> send_resp(404, "")
     end
   end
 

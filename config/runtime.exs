@@ -26,9 +26,10 @@ if config_env() == :prod do
 
   # Previews. The build dirs must have no spaces (the brotli NIF won't build).
   work_dir = System.get_env("PREVIEW_WORK_DIR", "/data/work")
+  domain = System.get_env("PREVIEW_DOMAIN", "codemyspec.app")
 
   config :code_my_spec_preview, :previews,
-    domain: System.get_env("PREVIEW_DOMAIN", "codemyspec.app"),
+    domain: domain,
     public_url: System.get_env("PREVIEW_PUBLIC_URL", "https://{slug}.codemyspec.app/"),
     work_dir: work_dir,
     store_dir: System.get_env("PREVIEW_STORE_DIR", "/data/store"),
@@ -54,7 +55,14 @@ if config_env() == :prod do
     generator: [
       command: ~w(mix cms.new),
       archives: System.get_env("PREVIEW_GENERATOR_ARCHIVES", "/opt/cms_new/archives")
-    ]
+    ],
+    # "none" turns sharing off (see CodeMySpecPreview.Shared).
+    shared_url:
+      (case System.get_env("PREVIEW_SHARED_URL", "https://#{domain}/__shared/") do
+         "none" -> nil
+         url -> url
+       end),
+    seed: System.get_env("PREVIEW_SEED", "true") == "true"
 
   config :code_my_spec_preview,
          :api_secret,

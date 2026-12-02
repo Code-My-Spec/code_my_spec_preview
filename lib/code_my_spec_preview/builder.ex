@@ -18,11 +18,24 @@ defmodule CodeMySpecPreview.Builder do
   `CodeMySpecPreview.Config`) writes one into a temp dir, its files join what
   `main` has, and the result is committed and pushed to `main` before the
   build. The token must be able to write the repo.
+
+  `deps.get`, compile and build run with the checkout mounted at one path
+  in the sandbox (`/build/app`), whatever the app. Compiled files and Mix's
+  manifests hold that path, so they are the same bytes for the same code
+  in every app: the runtime bundles can be shared between apps (see
+  `CodeMySpecPreview.Shared`) and a first build can start from the
+  template's compiled deps (see `build_seed/0`).
   """
 
   require Logger
 
-  alias CodeMySpecPreview.{Command, Config, Store}
+  alias CodeMySpecPreview.{Command, Config, Sandbox, Shared, Store}
+
+  # Where the checkout is mounted in the sandbox for deps.get, compile and
+  # build.
+  @mount "/build/app"
+  @dist "_build/preview_dist"
+  @compile_argv ~w(mix do tailwind.install --if-missing + esbuild.install --if-missing + compile)
 
   # Build caches the checkout keeps across `git clean`.
   @caches ~w(/deps /_build)
@@ -48,20 +61,18 @@ defmodule CodeMySpecPreview.Builder do
     timeout = if cold?, do: Config.get(:cold_timeout_ms), else: Config.get(:timeout_ms)
     deadline = System.monotonic_time(:millisecond) + timeout
 
-    dist = Path.join(src, "_build/preview_dist")
+    dist = Path.join(src, @dist)
 
     with :ok <- checkout(source, src, deadline),
          :ok <- add_phoenix_browser(src),
          :ok <- deps(slug, src, deadline),
-         {:ok, out} <-
-           step(
-             "compile",
-             ~w(mix do tailwind.install --if-missing + esbuild.install --if-missing + compile),
-             src,
-             deadline
-           ),
+         :ok <- if(cold?, do: timed("seed", fn -> seed(src) end), else: :ok),
+         {:ok, out} <- step("compile", @compile_argv, src, deadline, mount: true),
          {:ok, build_out} <-
-           step("build", ["mix", "phoenix_browser.build", "--out-dir", dist], src, deadline),
+           step("build", ["mix", "phoenix_browser.build", "--out-dir", @dist], src, deadline,
+             mount: true
+           ),
+         :ok <- timed("share", fn -> Shared.rewrite!(dist) end),
          {:ok, files} <- timed("collect", fn -> collect(dist) end) do
       release = Store.publish!(slug, files, [])
 
@@ -71,6 +82,119 @@ defmodule CodeMySpecPreview.Builder do
          warnings: warnings(out <> "\n" <> build_out),
          generated: false
        }}
+    end
+  end
+
+  ## Seed
+
+  @seed_app "seed_app"
+
+  @doc """
+  Builds the seed: a fresh app from the generator, its deps fetched and
+  compiled at the sandbox's mount, kept at `<work_dir>/seed/ready`. An
+  app's first build copies in the compiled deps it shares with the seed
+  instead of compiling them (Mix still recompiles any whose version or
+  compile-time config differs). Run once at boot; skipped when the seed
+  already matches the generator, phoenix_browser, Elixir and OTP.
+
+  Only this server's own template seeds builds, never an app's build: a
+  seed's files end up in every new app.
+
+  Returns `:ok`, `:skipped` or `{:error, %{step, output}}`.
+  """
+  def build_seed do
+    if Config.get(:seed) and Sandbox.mounts?() do
+      root = Path.join(Config.get(:work_dir), "seed")
+      next = Path.join(root, "next")
+      src = Path.join(next, @seed_app)
+      ready = Path.join(root, "ready")
+      deadline = System.monotonic_time(:millisecond) + Config.get(:cold_timeout_ms)
+      File.rm_rf!(next)
+      File.mkdir_p!(next)
+
+      with {:ok, _} <- run_generator(src, @seed_app, "SeedApp", next, deadline),
+           :ok <- add_phoenix_browser(src),
+           {:ok, _} <- step("seed", ~w(mix deps.get), src, deadline, mount: true),
+           key = seed_key(src),
+           false <- File.read(Path.join(ready, "seed.key")) == {:ok, key},
+           {:ok, _} <- step("seed", @compile_argv, src, deadline, mount: true) do
+        File.write!(Path.join(src, "seed.key"), key)
+
+        :global.trans({__MODULE__.Seed, self()}, fn ->
+          File.rm_rf!(ready)
+          File.rename!(src, ready)
+        end)
+
+        File.rm_rf!(next)
+        Logger.info("seed built")
+        :ok
+      else
+        true ->
+          File.rm_rf!(next)
+          :ok
+
+        {:error, error} = result ->
+          Logger.error("seed failed at #{error.step}: #{String.slice(error.output, -2000, 2000)}")
+          result
+      end
+    else
+      :skipped
+    end
+  end
+
+  defp seed_key(src) do
+    pb = Config.get(:phoenix_browser)
+
+    [
+      File.read!(Path.join(src, "mix.exs")),
+      read_or_empty(Path.join(src, "mix.lock")),
+      read_or_empty(Path.join(pb, "mix.exs")),
+      read_or_empty(Path.join(pb, "mix.lock")),
+      System.version(),
+      System.otp_release()
+    ]
+    |> Enum.map(&[&1, 0])
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
+  end
+
+  # Before an app's first compile: each of its deps the seed compiled (and
+  # the tailwind and esbuild binaries). The app's own code is never seeded.
+  defp seed(src) do
+    ready = Path.join([Config.get(:work_dir), "seed", "ready"])
+
+    if Config.get(:seed) and Sandbox.mounts?() do
+      :global.trans({__MODULE__.Seed, self()}, fn ->
+        if File.dir?(ready), do: copy_seed(ready, src)
+      end)
+    end
+
+    :ok
+  end
+
+  defp copy_seed(ready, src) do
+    lib = "_build/prod/lib"
+    deps = ["phoenix_browser" | ls(Path.join(src, "deps"))]
+
+    dirs =
+      for dep <- deps, dep != @seed_app, File.dir?(Path.join([ready, lib, dep])) do
+        Path.join(lib, dep)
+      end
+
+    tools =
+      Path.wildcard(Path.join(ready, "_build/{tailwind,esbuild}-*"))
+      |> Enum.map(&Path.relative_to(&1, ready))
+
+    for rel <- dirs ++ tools, not File.exists?(Path.join(src, rel)) do
+      File.mkdir_p!(Path.dirname(Path.join(src, rel)))
+      {_, 0} = System.cmd("cp", ["-a", Path.join(ready, rel), Path.join(src, rel)])
+    end
+  end
+
+  defp ls(dir) do
+    case File.ls(dir) do
+      {:ok, names} -> names
+      _ -> []
     end
   end
 
@@ -127,7 +251,7 @@ defmodule CodeMySpecPreview.Builder do
       # Hashed after the fetch: a repo without a mix.lock (a generated app)
       # gets one from deps.get, which the next checkout's clean removes, and
       # then the deps must be fetched again.
-      with {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline) do
+      with {:ok, _} <- step("deps.get", ~w(mix deps.get), src, deadline, mount: true) do
         File.write!(stamp, deps_hash(src))
       end
     end
@@ -222,27 +346,32 @@ defmodule CodeMySpecPreview.Builder do
   end
 
   defp generate(src, gen, token, app, module, deadline) do
-    generator = Config.get(:generator)
-    archives = generator[:archives]
-    env = if archives, do: %{"MIX_ARCHIVES" => archives}, else: %{}
-    readable = if archives, do: [archives], else: []
     out = Path.join(gen, app)
-
-    argv =
-      generator[:command] ++
-        [out, "--app", app, "--module", module, "--no-install", "--no-version-check"]
 
     # What main already has (its CI workflow) wins over the generator's.
     rsync = ~w(rsync -a --ignore-existing --exclude /.git) ++ [out <> "/", src <> "/"]
     commit = ["git"] ++ @bot ++ ~w(-c commit.gpgsign=false commit -q -m) ++ ["Generate the app"]
 
-    with {:ok, _} <- step("generate", argv, gen, deadline, env: env, readable: readable),
+    with {:ok, _} <- run_generator(out, app, module, gen, deadline),
          {:ok, _} <- step("generate", rsync, src, deadline, readable: [gen]),
          {:ok, _} <- step("generate", ~w(git add -A), src, deadline),
          {:ok, _} <- step("generate", commit, src, deadline),
          :ok <- push(src, token, deadline, @push_tries) do
       {:ok, true}
     end
+  end
+
+  defp run_generator(out, app, module, cd, deadline) do
+    generator = Config.get(:generator)
+    archives = generator[:archives]
+    env = if archives, do: %{"MIX_ARCHIVES" => archives}, else: %{}
+    readable = if archives, do: [archives], else: []
+
+    argv =
+      generator[:command] ++
+        [out, "--app", app, "--module", module, "--no-install", "--no-version-check"]
+
+    step("generate", argv, cd, deadline, env: env, readable: readable)
   end
 
   # The project's agent may push to main while the app is generated. Then
@@ -292,8 +421,9 @@ defmodule CodeMySpecPreview.Builder do
         cd: src,
         env: env,
         timeout: max(timeout, 0),
-        writable: [src, work],
-        readable: Keyword.get(opts, :readable, []) ++ toolchain(env)
+        writable: [work],
+        readable: Keyword.get(opts, :readable, []) ++ toolchain(env),
+        mount_at: if(opts[:mount], do: @mount)
       )
 
     took = System.monotonic_time(:millisecond) - started

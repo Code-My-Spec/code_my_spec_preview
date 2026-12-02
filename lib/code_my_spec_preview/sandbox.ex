@@ -18,25 +18,43 @@ defmodule CodeMySpecPreview.Sandbox do
   # deps with C code (brotli, for one) need cc.
   @system_ro ~w(/usr /bin /lib /lib64 /sbin /etc/alternatives /etc/ssl /etc/ca-certificates /etc/resolv.conf /etc/hosts /etc/passwd /etc/group)
 
-  @doc "Returns the argv to run: `argv` itself, or `argv` inside bwrap."
-  def wrap(argv, writable, readable \\ []) do
+  @doc """
+  Returns the argv to run: `argv` itself, or `argv` inside bwrap.
+
+  `mount`, a `{dir, at}` pair, mounts `dir` read-write at `at` and runs the
+  command there (bwrap only; `:none` runs it in `dir`).
+  """
+  def wrap(argv, writable, readable \\ [], mount \\ nil) do
     case CodeMySpecPreview.Config.get(:sandbox) do
       :none ->
         argv
 
       {:bwrap, opts} ->
-        bwrap(argv, writable, Keyword.update(opts, :ro, readable, &(&1 ++ readable)))
+        opts =
+          opts |> Keyword.update(:ro, readable, &(&1 ++ readable)) |> Keyword.put(:mount, mount)
+
+        bwrap(argv, writable, opts)
     end
   end
+
+  @doc "Whether `wrap/4` honours a mount: false without a sandbox."
+  def mounts?, do: CodeMySpecPreview.Config.get(:sandbox) != :none
 
   @doc false
   def bwrap(argv, writable, opts) do
     ro = @system_ro ++ Keyword.get(opts, :ro, [])
 
+    mount =
+      case opts[:mount] do
+        {dir, at} -> ["--bind", dir, at, "--chdir", at]
+        nil -> []
+      end
+
     ["bwrap", "--die-with-parent", "--unshare-all", "--share-net", "--new-session"] ++
       Enum.flat_map(ro, &["--ro-bind-try", &1, &1]) ++
       ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"] ++
       Enum.flat_map(writable, &["--bind", &1, &1]) ++
+      mount ++
       ["--" | argv]
   end
 end

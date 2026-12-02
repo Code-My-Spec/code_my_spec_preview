@@ -43,6 +43,22 @@ defmodule CodeMySpecPreview.Store do
     hash
   end
 
+  @doc """
+  Stores `path` as the `encoding` (`"br"`) copy of the object `hash`, at
+  `object_path(hash) <> "." <> encoding`, if there isn't one.
+  """
+  def put_encoded!(hash, encoding, path) do
+    dest = object_path(hash) <> "." <> encoding
+
+    unless File.exists?(dest) do
+      tmp = dest <> ".tmp-#{System.unique_integer([:positive])}"
+      File.cp!(path, tmp)
+      File.rename!(tmp, dest)
+    end
+
+    :ok
+  end
+
   @doc "Where the file with this hash is."
   def object_path(hash) do
     <<prefix::binary-size(2), _::binary>> = hash

@@ -18,6 +18,10 @@ defmodule CodeMySpecPreview.Application do
       ] ++
         CodeMySpecPreview.Builds.child_specs() ++
         [
+          Supervisor.child_spec({Task, &CodeMySpecPreview.Builder.build_seed/0},
+            id: :seed,
+            restart: :temporary
+          ),
           # Start to serve requests, typically the last entry
           CodeMySpecPreviewWeb.Endpoint
         ]

@@ -90,4 +90,39 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
     assert response(conn, 200) == "ok"
     assert get_resp_header(conn, "cross-origin-embedder-policy") == []
   end
+
+  describe "shared files" do
+    test "are served on any host, immutable and readable cross-origin", %{
+      conn: conn,
+      tmp_dir: dir
+    } do
+      path = Path.join(dir, "beam.wasm")
+      File.write!(path, "wasm bytes")
+      hash = Store.put_file!(path)
+      File.write!(path <> ".br", "brotli wasm")
+      Store.put_encoded!(hash, "br", path <> ".br")
+
+      conn = get(conn, "/__shared/#{hash}/beam.wasm")
+
+      assert response(conn, 200) == "wasm bytes"
+      assert get_resp_header(conn, "content-type") == ["application/wasm"]
+      assert get_resp_header(conn, "cache-control") == ["public, max-age=31536000, immutable"]
+      assert get_resp_header(conn, "access-control-allow-origin") == ["*"]
+      assert get_resp_header(conn, "cross-origin-resource-policy") == ["cross-origin"]
+
+      conn =
+        build_conn()
+        |> put_req_header("accept-encoding", "gzip, br")
+        |> Map.put(:host, "demo.localhost")
+        |> get("/__shared/#{hash}/beam.wasm")
+
+      assert response(conn, 200) == "brotli wasm"
+      assert get_resp_header(conn, "content-encoding") == ["br"]
+    end
+
+    test "an unknown hash is a 404", %{conn: conn} do
+      conn = get(conn, "/__shared/#{String.duplicate("a", 64)}/beam.wasm")
+      assert response(conn, 404)
+    end
+  end
 end
