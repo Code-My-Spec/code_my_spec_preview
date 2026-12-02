@@ -30,6 +30,7 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
 
     compile_target()
     compile_migrations()
+    replace_hashers()
 
     File.rm_rf!(out)
     Mix.Task.run("popcorn.cook", ["--out-dir", Path.join(out, "__popcorn")])
@@ -72,11 +73,22 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
       function_exported?(module, :config, 1)
   end
 
-  defp write_module(name, body) do
+  defp write_module(name, body, app \\ :phoenix_browser) do
     # The last build wrote one too.
     Code.put_compiler_option(:ignore_module_conflict, true)
     [{^name, beam}] = Code.compile_quoted(quote(do: defmodule(unquote(name), do: unquote(body))))
-    File.write!(Path.join(Application.app_dir(:phoenix_browser, "ebin"), "#{name}.beam"), beam)
+    File.write!(Path.join(Application.app_dir(app, "ebin"), "#{name}.beam"), beam)
+  end
+
+  # bcrypt_elixir and argon2_elixir are NIFs, which can't load in the
+  # browser: their modules are swapped for ones on PhoenixBrowser.Hash.
+  defp replace_hashers do
+    for {app, module} <- [bcrypt_elixir: Bcrypt, argon2_elixir: Argon2],
+        Application.load(app) in [:ok, {:error, {:already_loaded, app}}],
+        Code.ensure_loaded?(Comeonin) do
+      write_module(module, PhoenixBrowser.Hash.stand_in(), app)
+      Mix.shell().info("#{inspect(module)} hashes with PBKDF2 in the browser (NIFs can't load there)")
+    end
   end
 
   # Compiles each repo's migrations into phoenix_browser's ebin, with
