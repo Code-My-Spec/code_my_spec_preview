@@ -158,8 +158,11 @@ defmodule CodeMySpecPreview.Builder do
     |> Base.encode16(case: :lower)
   end
 
-  # Before an app's first compile: each of its deps the seed compiled (and
-  # the tailwind and esbuild binaries). The app's own code is never seeded.
+  # Before an app's first compile: each dep the seed compiled that the app
+  # fetched as the same Hex package (the same `.hex`), and phoenix_browser
+  # (the same path in every build), plus the tailwind and esbuild binaries.
+  # A dep's checkout comes too: rebar and Make deps build into it (brotli's
+  # NIF). The app's own code is never seeded.
   defp seed(src) do
     ready = Path.join([Config.get(:work_dir), "seed", "ready"])
 
@@ -174,20 +177,32 @@ defmodule CodeMySpecPreview.Builder do
 
   defp copy_seed(ready, src) do
     lib = "_build/prod/lib"
-    deps = ["phoenix_browser" | ls(Path.join(src, "deps"))]
 
-    dirs =
-      for dep <- deps, dep != @seed_app, File.dir?(Path.join([ready, lib, dep])) do
-        Path.join(lib, dep)
+    deps =
+      for dep <- ls(Path.join(src, "deps")),
+          hex = Path.join(["deps", dep, ".hex"]),
+          File.read(Path.join(ready, hex)) == File.read(Path.join(src, hex)),
+          match?({:ok, _}, File.read(Path.join(src, hex))),
+          File.dir?(Path.join([ready, lib, dep])),
+          not File.exists?(Path.join([src, lib, dep])) do
+        dep
       end
+
+    pb =
+      if File.dir?(Path.join([ready, lib, "phoenix_browser"])), do: ["phoenix_browser"], else: []
 
     tools =
       Path.wildcard(Path.join(ready, "_build/{tailwind,esbuild}-*"))
       |> Enum.map(&Path.relative_to(&1, ready))
 
-    for rel <- dirs ++ tools, not File.exists?(Path.join(src, rel)) do
-      File.mkdir_p!(Path.dirname(Path.join(src, rel)))
-      {_, 0} = System.cmd("cp", ["-a", Path.join(ready, rel), Path.join(src, rel)])
+    copies =
+      Enum.flat_map(deps, &["deps/" <> &1, Path.join(lib, &1)]) ++
+        Enum.map(pb, &Path.join(lib, &1)) ++ tools
+
+    for rel <- copies, to = Path.join(src, rel), rel =~ ~r/^deps\// or not File.exists?(to) do
+      File.rm_rf!(to)
+      File.mkdir_p!(Path.dirname(to))
+      {_, 0} = System.cmd("cp", ["-a", Path.join(ready, rel), to])
     end
   end
 
