@@ -88,10 +88,12 @@ defmodule CodeMySpecPreview.Builder do
   ## Seed
 
   @seed_app "seed_app"
+  # Bumped when what a seed holds changes.
+  @seed_version "2"
 
   @doc """
-  Builds the seed: a fresh app from the generator, its deps fetched and
-  compiled at the sandbox's mount, kept at `<work_dir>/seed/ready`. An
+  Builds the seed: a fresh app from the generator, its deps fetched, compiled
+  and built for the browser at the sandbox's mount, kept at `<work_dir>/seed/ready`. An
   app's first build copies in the compiled deps it shares with the seed
   instead of compiling them (Mix still recompiles any whose version or
   compile-time config differs). Run once at boot; skipped when the seed
@@ -117,7 +119,14 @@ defmodule CodeMySpecPreview.Builder do
            {:ok, _} <- step("seed", ~w(mix deps.get), src, deadline, mount: true),
            key = seed_key(src),
            false <- File.read(Path.join(ready, "seed.key")) == {:ok, key},
-           {:ok, _} <- step("seed", @compile_argv, src, deadline, mount: true) do
+           {:ok, _} <- step("seed", @compile_argv, src, deadline, mount: true),
+           # Popcorn caches the OTP apps it compiles for the browser in its
+           # own _build dir, on the first build.
+           {:ok, _} <-
+             step("seed", ["mix", "phoenix_browser.build", "--out-dir", @dist], src, deadline,
+               mount: true
+             ) do
+        File.rm_rf!(Path.join(src, @dist))
         File.write!(Path.join(src, "seed.key"), key)
 
         :global.trans({__MODULE__.Seed, self()}, fn ->
@@ -146,6 +155,7 @@ defmodule CodeMySpecPreview.Builder do
     pb = Config.get(:phoenix_browser)
 
     [
+      @seed_version,
       File.read!(Path.join(src, "mix.exs")),
       read_or_empty(Path.join(src, "mix.lock")),
       read_or_empty(Path.join(pb, "mix.exs")),
