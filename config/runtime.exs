@@ -56,9 +56,10 @@ if config_env() == :prod do
       command: ~w(mix cms.new),
       archives: System.get_env("PREVIEW_GENERATOR_ARCHIVES", "/opt/cms_new/archives")
     ],
-    # "none" turns sharing off (see CodeMySpecPreview.Shared).
+    # "none" turns sharing off (see CodeMySpecPreview.Shared). A subdomain,
+    # not the bare domain, so it goes through the same proxy as the previews.
     shared_url:
-      (case System.get_env("PREVIEW_SHARED_URL", "https://#{domain}/__shared/") do
+      (case System.get_env("PREVIEW_SHARED_URL", "https://shared.#{domain}/__shared/") do
          "none" -> nil
          url -> url
        end),
