@@ -8,8 +8,10 @@ self.addEventListener("unhandledrejection", (e) => {
 // speaks the Postgres wire protocol, so the app's Postgrex connection sends it
 // raw protocol bytes ({id, bytes}) and gets PGlite's reply bytes back.
 import { PGlite } from "./index.js";
+// citext: the stock phx.gen.auth migration runs CREATE EXTENSION citext.
+import { citext } from "./contrib/citext.js";
 
-const ready = PGlite.create(`idb://${self.name || "phoenix-browser"}`, { relaxedDurability: true });
+const ready = PGlite.create(`idb://${self.name || "phoenix-browser"}`, { relaxedDurability: true, extensions: { citext } });
 
 // One message at a time, in order: it's a single Postgres session.
 let queue = Promise.resolve();
