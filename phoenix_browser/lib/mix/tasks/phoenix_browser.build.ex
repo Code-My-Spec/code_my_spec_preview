@@ -65,7 +65,7 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
     write_module(PhoenixBrowser.Target, quote do
       def otp_app, do: unquote(app)
       def endpoint, do: unquote(endpoint)
-    end)
+    end, app)
   end
 
   defp endpoint?(module) do
@@ -73,10 +73,15 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
       function_exported?(module, :config, 1)
   end
 
-  defp write_module(name, body, app \\ :phoenix_browser) do
+  # What's generated for this app goes into the app's own ebin, so it ships
+  # in Popcorn's app bundle and the deps bundle is the same bytes for every
+  # app with the same deps (a preview server shares it between apps).
+  defp write_module(name, body, app) do
     # The last build wrote one too.
     Code.put_compiler_option(:ignore_module_conflict, true)
     [{^name, beam}] = Code.compile_quoted(quote(do: defmodule(unquote(name), do: unquote(body))))
+    # Builds before this one wrote it into phoenix_browser's ebin.
+    File.rm(Path.join(Application.app_dir(:phoenix_browser, "ebin"), "#{name}.beam"))
     File.write!(Path.join(Application.app_dir(app, "ebin"), "#{name}.beam"), beam)
   end
 
@@ -91,18 +96,21 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
     end
   end
 
-  # Compiles each repo's migrations into phoenix_browser's ebin, with
+  # Compiles each repo's migrations into the app's ebin, with
   # PhoenixBrowser.Migrations.Compiled listing them: `all/0` returns
   # `[{repo, [{version, module, fingerprint}]}]` for PhoenixBrowser.Migrator.
   defp compile_migrations do
     app = Mix.Project.config()[:app]
-    ebin = Application.app_dir(:phoenix_browser, "ebin")
+    ebin = Application.app_dir(app, "ebin")
 
-    # Remove what the last build wrote, in case a migration was deleted.
+    # Remove what the last build wrote, in case a migration was deleted
+    # (from phoenix_browser's ebin, where builds before this one wrote them).
     manifest = Path.join(Mix.Project.build_path(), "phoenix_browser_migrations")
 
     with {:ok, names} <- File.read(manifest) do
-      for name <- String.split(names, "\n", trim: true), do: File.rm(Path.join(ebin, name))
+      for name <- String.split(names, "\n", trim: true),
+          dir <- [ebin, Application.app_dir(:phoenix_browser, "ebin")],
+          do: File.rm(Path.join(dir, name))
     end
 
     repos =
@@ -122,7 +130,7 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
 
     write_module(PhoenixBrowser.Migrations.Compiled, quote do
       def all, do: unquote(Macro.escape(repos))
-    end)
+    end, app)
 
     written = for {_, migrations} <- repos, {_, module, _} <- migrations, do: "#{module}.beam\n"
     File.write!(manifest, written)
