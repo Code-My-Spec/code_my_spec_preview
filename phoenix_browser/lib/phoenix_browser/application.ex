@@ -6,7 +6,9 @@ defmodule PhoenixBrowser.Application do
     * the endpoint: no listener, no origin check, and a secret key base
       (`runtime.exs` never runs in the browser);
     * each Ecto repo: Postgrex connects to PGlite in the page
-      (`PhoenixBrowser.PgSocket`) over one connection.
+      (`PhoenixBrowser.PgSocket`) over one connection;
+    * each Swoosh mailer: delivers to `PhoenixBrowser.Mailbox`, read at
+      `/dev/mailbox`, so sign-up and magic-link emails can be opened.
   """
   use Application
 
@@ -15,9 +17,14 @@ defmodule PhoenixBrowser.Application do
     if Popcorn.JS.available?() do
       configure_endpoint()
       configure_repos()
+      configure_mailers()
     end
 
-    Supervisor.start_link([PhoenixBrowser.Migrator, PhoenixBrowser.Handler], strategy: :one_for_one)
+    mailbox = if PhoenixBrowser.Mailbox.available?(), do: [PhoenixBrowser.Mailbox], else: []
+
+    Supervisor.start_link(mailbox ++ [PhoenixBrowser.Migrator, PhoenixBrowser.Handler],
+      strategy: :one_for_one
+    )
   end
 
   defp configure_endpoint do
@@ -63,6 +70,30 @@ defmodule PhoenixBrowser.Application do
       )
     end
   end
+
+  # Any app config with a Swoosh adapter is a mailer. Whatever it would send
+  # through in production (runtime.exs never runs here), it goes to the mailbox.
+  defp configure_mailers do
+    if PhoenixBrowser.Mailbox.available?() do
+      for {key, config} <- Application.get_all_env(otp_app()),
+          Keyword.keyword?(config),
+          swoosh_adapter?(config[:adapter]) do
+        Application.put_env(
+          otp_app(),
+          key,
+          Keyword.merge(config,
+            adapter: Swoosh.Adapters.Local,
+            storage_driver: PhoenixBrowser.Mailbox
+          )
+        )
+      end
+    end
+  end
+
+  defp swoosh_adapter?(adapter) when is_atom(adapter) and adapter not in [nil, true, false],
+    do: String.starts_with?(Atom.to_string(adapter), "Elixir.Swoosh.Adapters.")
+
+  defp swoosh_adapter?(_), do: false
 
   defp otp_app, do: PhoenixBrowser.otp_app()
 end

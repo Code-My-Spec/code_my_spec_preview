@@ -40,13 +40,29 @@ defmodule PhoenixBrowser.Conn do
     }
 
     try do
-      endpoint.call(conn, endpoint.init([]))
+      case conn.path_info do
+        ["dev", "mailbox" | rest] when is_list(rest) ->
+          if PhoenixBrowser.Mailbox.available?(),
+            do: mailbox(conn, rest),
+            else: endpoint.call(conn, endpoint.init([]))
+
+        _ ->
+          endpoint.call(conn, endpoint.init([]))
+      end
     catch
       kind, reason ->
         Logger.error(Exception.format(kind, reason, __STACKTRACE__))
     end
 
     collect(state.ref)
+  end
+
+  # Swoosh's mailbox viewer over `PhoenixBrowser.Mailbox`, as the app would
+  # have it under its dev routes.
+  defp mailbox(conn, rest) do
+    plug = Plug.Swoosh.MailboxPreview
+    conn = %{conn | script_name: ["dev", "mailbox"], path_info: rest}
+    plug.call(conn, plug.init(storage_driver: PhoenixBrowser.Mailbox))
   end
 
   # A prod config usually has `force_ssl`, whose Plug.SSL would redirect
@@ -129,8 +145,12 @@ defmodule PhoenixBrowser.Conn do
     length = Keyword.get(opts, :length, 8_000_000)
 
     case state.body do
-      body when byte_size(body) <= length -> {:ok, body, %{state | body: ""}}
-      body -> {:more, binary_part(body, 0, length), %{state | body: binary_part(body, length, byte_size(body) - length)}}
+      body when byte_size(body) <= length ->
+        {:ok, body, %{state | body: ""}}
+
+      body ->
+        {:more, binary_part(body, 0, length),
+         %{state | body: binary_part(body, length, byte_size(body) - length)}}
     end
   end
 

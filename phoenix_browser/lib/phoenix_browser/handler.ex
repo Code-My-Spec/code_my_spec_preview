@@ -13,18 +13,21 @@ defmodule PhoenixBrowser.Handler do
   Cookies live here: a Service Worker can neither read a request's cookies
   nor set a response's, so this server keeps the jar, adds it to requests and
   applies `set-cookie` from responses.
+
+  The endpoint's `url` becomes the page's origin on the first request, so
+  links the app builds with `url/1` (emails, redirects) point at the preview.
   """
   use GenServer
-
 
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: :phoenix_browser)
 
   @impl true
-  def init(nil), do: {:ok, %{cookies: %{}}}
+  def init(nil), do: {:ok, %{cookies: %{}, origin: nil}}
 
   @impl true
-  def handle_call(%{"url" => _} = request, from, state) do
+  def handle_call(%{"url" => url} = request, from, state) do
     endpoint = PhoenixBrowser.endpoint()
+    state = put_origin(endpoint, url, state)
     cookies = state.cookies
     server = self()
 
@@ -46,6 +49,21 @@ defmodule PhoenixBrowser.Handler do
       end
 
     {:noreply, %{state | cookies: cookies}}
+  end
+
+  defp put_origin(endpoint, url, state) do
+    uri = URI.parse(url)
+    origin = {uri.scheme, uri.host, uri.port}
+
+    if origin != state.origin do
+      app = PhoenixBrowser.otp_app()
+      config = Application.get_env(app, endpoint, [])
+      config = Keyword.put(config, :url, scheme: uri.scheme, host: uri.host, port: uri.port)
+      Application.put_env(app, endpoint, config)
+      endpoint.config_change([{endpoint, config}], [])
+    end
+
+    %{state | origin: origin}
   end
 
   defp apply_set_cookie(jar, header) do
