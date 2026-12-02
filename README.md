@@ -70,6 +70,28 @@ directory. Inside Docker that needs both:
 - on the container: `--security-opt seccomp=unconfined
   --security-opt apparmor=unconfined --security-opt systempaths=unconfined`.
 
+The full run line (keep every flag when replacing the container):
+
+```sh
+docker run -d --name cms-preview --restart unless-stopped \
+  -p 127.0.0.1:4000:4000 -v cms-preview-data:/data \
+  --security-opt seccomp=unconfined \
+  --security-opt apparmor=unconfined \
+  --security-opt systempaths=unconfined \
+  --env-file preview.env \
+  cms-preview:latest
+```
+
+`systempaths=unconfined` doesn't show under `SecurityOpt` in `docker inspect`
+(it empties `MaskedPaths` instead), so a run line rebuilt from inspect output
+tends to drop it. Then every build fails at checkout. Check the sandbox
+after a swap; this must print `ok`:
+
+```sh
+docker exec -u preview cms-preview \
+  bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev true && echo ok
+```
+
 The server runs as uid 1000 with no added capabilities. The sandbox sets no
 memory or CPU limits.
 
