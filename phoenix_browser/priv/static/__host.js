@@ -121,7 +121,8 @@ try {
           // shrinks one by unmapping its tail; Emscripten's mmap can't unmap
           // part of a mapping, so the whole carrier is lost, uncounted by ERTS.
           // A long-lived LiveView process whose heap grew and shrank lost MBs
-          // per render, until the tab ran out of memory.
+          // per render, until the tab ran out of memory. Upstream:
+          // https://github.com/software-mansion/popcorn/issues/959
           // (These go straight to beam: `-M...`, not erl's `+M...`.)
           "-Mursbcst", "100",
         ],

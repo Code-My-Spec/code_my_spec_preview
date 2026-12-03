@@ -16,7 +16,7 @@ defmodule PhoenixBrowser.WebSocket do
   `Popcorn.JS.send/1` as `%{"phoenix_browser_ws" => id, "op" => ...}`,
   with the data base64-encoded: a binary reaches JavaScript as a string, and
   a text frame (a LiveView diff is JSON) has many characters that Popcorn
-  would escape, losing memory for each one (see `PhoenixBrowser.Handler`).
+  would otherwise escape (see `PhoenixBrowser.Handler`).
   """
 
   require Logger
