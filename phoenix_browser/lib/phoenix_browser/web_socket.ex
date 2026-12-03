@@ -13,8 +13,10 @@ defmodule PhoenixBrowser.WebSocket do
   The connection calls the `WebSock` handler with the page's frames, which
   arrive as `{:wasm, %{"op" => "text" | "binary" | "close", "data" => ...}}`,
   and with every other message it gets. Frames for the page go out with
-  `Popcorn.JS.send/1` as `%{"phoenix_browser_ws" => id, "op" => ...}`;
-  binary ones base64-encoded, since a binary reaches JavaScript as a string.
+  `Popcorn.JS.send/1` as `%{"phoenix_browser_ws" => id, "op" => ...}`,
+  with the data base64-encoded: a binary reaches JavaScript as a string, and
+  a text frame (a LiveView diff is JSON) has many characters that Popcorn
+  would escape, losing memory for each one (see `PhoenixBrowser.Handler`).
   """
 
   require Logger
@@ -76,7 +78,7 @@ defmodule PhoenixBrowser.WebSocket do
   defp push(frames, id) do
     for frame <- List.wrap(frames) do
       case frame do
-        {:text, data} -> out(id, "text", IO.iodata_to_binary(data))
+        {:text, data} -> out(id, "text", data |> IO.iodata_to_binary() |> Base.encode64())
         {:binary, data} -> out(id, "binary", data |> IO.iodata_to_binary() |> Base.encode64())
         # Pings and pongs keep a network connection alive; there's none here.
         _ -> :ok

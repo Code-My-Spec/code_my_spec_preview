@@ -89,18 +89,18 @@ defmodule PhoenixBrowser.Conn do
       {^ref, {:chunked, status, headers}} ->
         reply(status, headers, chunks(ref, []))
     after
-      0 ->
-        %{
-          "status" => 500,
-          "headers" => [["content-type", "text/plain"]],
-          "body" => "Internal server error (see the console)"
-        }
+      0 -> reply(500, [{"content-type", "text/plain"}], "Internal server error (see the console)")
     end
   end
 
-  # Headers go to JavaScript as [name, value] pairs.
+  # Headers go to JavaScript as [name, value] pairs, and the body as base64
+  # (see `PhoenixBrowser.Handler`).
   defp reply(status, headers, body) do
-    %{"status" => status, "headers" => Enum.map(headers, fn {k, v} -> [k, v] end), "body" => body}
+    %{
+      "status" => status,
+      "headers" => Enum.map(headers, fn {k, v} -> [k, v] end),
+      "body" => Base.encode64(body)
+    }
   end
 
   defp chunks(ref, acc) do

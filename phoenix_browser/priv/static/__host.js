@@ -45,7 +45,7 @@ window.phoenixBrowserSocket = {
       .call("phoenix_browser", { method: "GET", url, headers, websocket: id }, { timeoutMs: 120_000 })
       .then((reply) => {
         if (!sockets.has(id)) return;
-        if (!reply.websocket) throw new Error(`handshake answered ${reply.status}: ${reply.body}`);
+        if (!reply.websocket) throw new Error(`handshake answered ${reply.status}: ${new TextDecoder().decode(fromBase64(reply.body ?? ""))}`);
         socket.pid = reply.websocket;
         callbacks.open();
         for (const [op, data] of socket.early) callbacks.frame(op, data);
@@ -69,6 +69,14 @@ window.phoenixBrowserSocket = {
   },
 };
 
+function fromBase64(text) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text);
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 function fromBeam({ phoenix_browser_ws: id, op, data }) {
   const socket = sockets.get(id);
   if (!socket) return;
@@ -76,8 +84,9 @@ function fromBeam({ phoenix_browser_ws: id, op, data }) {
     sockets.delete(id);
     return socket.callbacks.close(data);
   }
-  if (op === "text" && typeof data !== "string") data = new TextDecoder().decode(data);
-  if (op === "binary") data = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  // Text and binary frames come base64-encoded (PhoenixBrowser.WebSocket).
+  if (op === "text") data = new TextDecoder().decode(fromBase64(data));
+  if (op === "binary") data = fromBase64(data);
   if (socket.early) socket.early.push([op, data]);
   else socket.callbacks.frame(op, data);
 }
@@ -89,7 +98,9 @@ navigator.serviceWorker.onmessage = async (event) => {
   if (event.data?.type !== "phoenix_browser:request") return;
   try {
     const reply = await popcorn.call("phoenix_browser", event.data.request, { timeoutMs: 120_000 });
-    port.postMessage({ ok: true, reply });
+    // The body comes base64-encoded (PhoenixBrowser.Handler).
+    reply.body = fromBase64(reply.body);
+    port.postMessage({ ok: true, reply }, [reply.body.buffer]);
   } catch (error) {
     console.error("[phoenix_browser]", error);
     port.postMessage({ ok: false, error: String(error?.message ?? error) });
@@ -100,7 +111,22 @@ try {
   const [, instance] = await Promise.all([
     navigator.serviceWorker.register("/__sw.js", { scope: "/" }).then(() => navigator.serviceWorker.ready),
     // The runtime is tens of MB: a cold first load needs far more than the 10 s default.
-    Popcorn.init({ timeoutsMs: { boot: 300_000, appStartup: 120_000 } }),
+    Popcorn.init({
+      timeoutsMs: { boot: 300_000, appStartup: 120_000 },
+      beam: {
+        emulatorArgs: [
+          // Popcorn's default: one scheduler of each kind.
+          "-S", "1", "-SDcpu", "1", "-SDio", "1",
+          // Never shrink a single-block carrier in place. Without mremap, ERTS
+          // shrinks one by unmapping its tail; Emscripten's mmap can't unmap
+          // part of a mapping, so the whole carrier is lost, uncounted by ERTS.
+          // A long-lived LiveView process whose heap grew and shrank lost MBs
+          // per render, until the tab ran out of memory.
+          // (These go straight to beam: `-M...`, not erl's `+M...`.)
+          "-Mursbcst", "100",
+        ],
+      },
+    }),
   ]);
   popcorn = instance;
   popcorn.onEvent((message) => message?.phoenix_browser_ws && fromBeam(message));

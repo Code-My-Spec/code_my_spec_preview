@@ -10,7 +10,10 @@ defmodule PhoenixBrowser.Handler do
 
   Requests are maps with string keys: `method`, `url` (absolute), `headers`
   (`[[name, value]]`) and `body` (binary). Replies are
-  `%{"status", "headers", "body"}`.
+  `%{"status", "headers", "body"}`, the body base64-encoded: Popcorn turns
+  a reply into JSON in C, and loses memory there for every character it has
+  to escape (`"` and `\\`). A page or a long-poll response has thousands,
+  and the tab would run out of memory after a few hundred of them.
 
   Cookies live here: a Service Worker can neither read a request's cookies
   nor set a response's, so this server keeps the jar, adds it to requests and
