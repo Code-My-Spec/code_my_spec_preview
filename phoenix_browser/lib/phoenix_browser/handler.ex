@@ -36,14 +36,14 @@ defmodule PhoenixBrowser.Handler do
     Task.start(fn ->
       PhoenixBrowser.Migrator.ready()
 
-      case PhoenixBrowser.Conn.run(endpoint, request, cookies) do
-        {:upgrade, upgrade} when is_binary(request["websocket"]) ->
-          PhoenixBrowser.WebSocket.run(upgrade, request["websocket"], from)
+      case {PhoenixBrowser.Conn.run(endpoint, request, cookies), request["websocket"]} do
+        {{:upgrade, upgrade}, id} when is_binary(id) ->
+          PhoenixBrowser.WebSocket.run(upgrade, id, from)
 
-        {:upgrade, _} ->
+        {{:upgrade, _}, _} ->
           GenServer.reply(from, %{"status" => 400, "headers" => [], "body" => ""})
 
-        reply ->
+        {reply, _} ->
           send(server, {:set_cookies, reply["headers"]})
           GenServer.reply(from, reply)
       end
