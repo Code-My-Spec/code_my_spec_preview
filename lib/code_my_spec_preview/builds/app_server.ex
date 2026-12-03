@@ -2,10 +2,14 @@ defmodule CodeMySpecPreview.Builds.AppServer do
   @moduledoc """
   One app's build queue: the running build and its callers, plus at most one
   queued build (the newest source) and everyone waiting for it.
+
+  A queued build starts when the running one is done and
+  `CodeMySpecPreview.Capacity` gives it a slot; `running` is `:waiting`
+  until then.
   """
   use GenServer, restart: :transient
 
-  alias CodeMySpecPreview.{Builder, Builds, Config}
+  alias CodeMySpecPreview.{Builder, Builds, Capacity, Config}
 
   def start_link(slug), do: GenServer.start_link(__MODULE__, slug, name: Builds.via(slug))
 
@@ -26,7 +30,8 @@ defmodule CodeMySpecPreview.Builds.AppServer do
   end
 
   def handle_call({:build, source}, from, %{running: nil} = state) do
-    {:noreply, start(%{state | callers: [from]}, source)}
+    Capacity.request()
+    {:noreply, %{state | running: :waiting, queued: {source, [from]}}}
   end
 
   def handle_call({:build, source}, from, %{queued: queued} = state) do
@@ -46,13 +51,22 @@ defmodule CodeMySpecPreview.Builds.AppServer do
   defp newer(_older, source), do: source
 
   @impl true
+  def handle_info({Capacity, :go}, %{running: :waiting, queued: {source, callers}} = state) do
+    {:noreply, start(%{state | callers: callers, queued: nil}, source)}
+  end
+
   def handle_info({ref, result}, %{running: {ref, _, started}} = state) do
     Process.demonitor(ref, [:flush])
+    Capacity.release()
     reply_all(state, result, started)
 
     case state.queued do
-      nil -> {:noreply, %{state | running: nil, callers: []}}
-      {source, callers} -> {:noreply, start(%{state | callers: callers, queued: nil}, source)}
+      nil ->
+        {:noreply, %{state | running: nil, callers: []}}
+
+      _ ->
+        Capacity.request()
+        {:noreply, %{state | running: :waiting, callers: []}}
     end
   end
 

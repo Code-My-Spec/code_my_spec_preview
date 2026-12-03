@@ -63,7 +63,15 @@ if config_env() == :prod do
          "none" -> nil
          url -> url
        end),
-    seed: System.get_env("PREVIEW_SEED", "true") == "true"
+    seed: System.get_env("PREVIEW_SEED", "true") == "true",
+    # See CodeMySpecPreview.Capacity. "none" turns culling off.
+    max_builds: String.to_integer(System.get_env("PREVIEW_MAX_BUILDS", "3")),
+    build_memory_mb: String.to_integer(System.get_env("PREVIEW_BUILD_MEMORY_MB", "2048")),
+    max_disk_percent:
+      (case System.get_env("PREVIEW_MAX_DISK_PERCENT", "80") do
+         "none" -> nil
+         percent -> String.to_integer(percent)
+       end)
 
   config :code_my_spec_preview,
          :api_secret,

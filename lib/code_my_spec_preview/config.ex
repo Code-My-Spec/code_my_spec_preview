@@ -26,6 +26,10 @@ defmodule CodeMySpecPreview.Config do
     * `:seed`: whether an app's first build starts from the template's
       compiled deps (see `CodeMySpecPreview.Builder.build_seed/0`). Needs
       the bwrap sandbox.
+    * `:max_builds`, `:build_memory_mb`, `:max_disk_percent`: how many
+      builds may run at once, the free memory another one needs to start,
+      and how full the disk may get before the apps built longest ago are
+      deleted (nil: never). See `CodeMySpecPreview.Capacity`.
   """
 
   def get(key),

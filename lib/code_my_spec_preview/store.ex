@@ -3,7 +3,7 @@ defmodule CodeMySpecPreview.Store do
   Built files, kept once by content hash, and each app's releases.
 
       <store_dir>/objects/<ab>/<sha256>       one file, shared by every app
-      <store_dir>/apps/<slug>/releases/<id>.json
+      <store_dir>/apps/<slug>/releases/<id>.json   only the current one
       <store_dir>/apps/<slug>/current         the id being served
 
   A release is `%{"id", "files" => %{url_path => hash}, "routes", "built_at"}`.
@@ -12,7 +12,8 @@ defmodule CodeMySpecPreview.Store do
 
   Publishing swaps `current` with a rename, so a reader sees the old release
   or the new one, never part of either. The current release of each app is
-  cached in ETS, owned by this process.
+  cached in ETS, owned by this process. Files that no current release uses
+  stay until `collect_garbage!/0`.
   """
   use GenServer
 
@@ -85,7 +86,71 @@ defmodule CodeMySpecPreview.Store do
     File.rename!(tmp, Path.join(dir, "current"))
 
     :ets.insert(@table, {slug, release})
+    prune_releases(dir, id)
     release
+  end
+
+  @doc "The slugs of the apps with releases."
+  def apps do
+    case File.ls(Path.join(Config.get(:store_dir), "apps")) do
+      {:ok, slugs} -> slugs
+      {:error, _} -> []
+    end
+  end
+
+  @doc "When `slug`'s current release was published, in Unix seconds, or nil."
+  def built_at(slug) do
+    case File.stat(Path.join(app_dir(slug), "current"), time: :posix) do
+      {:ok, %{mtime: mtime}} -> mtime
+      {:error, _} -> nil
+    end
+  end
+
+  @doc """
+  Removes every app's old releases, and every stored file that no current
+  release uses. Returns `{files, bytes}` removed.
+
+  A release uses the files it lists and the shared runtime files its
+  scripts and manifests refer to by hash (`CodeMySpecPreview.Shared`).
+  Call it only while nothing builds: a build stores its files before it
+  publishes the release that uses them.
+  """
+  def collect_garbage! do
+    used =
+      for slug <- apps(), release = load_current(slug), reduce: MapSet.new() do
+        used ->
+          prune_releases(app_dir(slug), release["id"])
+
+          Enum.reduce(release["files"], used, fn {path, hash}, used ->
+            used = MapSet.put(used, hash)
+
+            if Path.extname(path) in ~w(.js .mjs .json .html),
+              do: MapSet.union(used, hashes_in(object_path(hash))),
+              else: used
+          end)
+      end
+
+    for path <- Path.wildcard(Path.join([Config.get(:store_dir), "objects", "*", "*"])),
+        hash = path |> Path.basename() |> String.split(".") |> hd(),
+        not MapSet.member?(used, hash),
+        {:ok, %{size: size}} <- [File.stat(path)],
+        :ok <- [File.rm(path)],
+        reduce: {0, 0} do
+      {files, bytes} -> {files + 1, bytes + size}
+    end
+  end
+
+  defp hashes_in(path) do
+    case File.read(path) do
+      {:ok, text} -> ~r/[0-9a-f]{64}/ |> Regex.scan(text) |> List.flatten() |> MapSet.new()
+      {:error, _} -> MapSet.new()
+    end
+  end
+
+  defp prune_releases(dir, keep) do
+    for name <- File.ls!(Path.join(dir, "releases")), name != keep <> ".json" do
+      File.rm(Path.join([dir, "releases", name]))
+    end
   end
 
   @doc "The release being served for `slug`, or nil before its first successful build."

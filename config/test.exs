@@ -28,3 +28,6 @@ config :code_my_spec_preview, :previews,
   generator: [command: [Path.expand("../test/support/fake_cms_new.sh", __DIR__)], archives: nil]
 
 config :code_my_spec_preview, :api_secret, "test-secret"
+
+# Builds of different apps start together (CodeMySpecPreview.Capacity).
+config :code_my_spec_preview, :build_settle_ms, 0

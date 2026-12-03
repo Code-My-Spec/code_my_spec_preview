@@ -51,7 +51,10 @@ config :code_my_spec_preview, :previews,
     System.get_env("PREVIEW_PHOENIX_BROWSER", Path.expand("../phoenix_browser", __DIR__)),
   generator: [command: ~w(mix cms.new), archives: nil],
   shared_url: "http://localhost:4100/__shared/",
-  seed: false
+  seed: false,
+  max_builds: 3,
+  build_memory_mb: 2048,
+  max_disk_percent: nil
 
 # The shared secret CodeMySpec sends to the build API. Set in runtime.exs.
 config :code_my_spec_preview, :api_secret, nil

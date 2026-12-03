@@ -14,11 +14,16 @@ defmodule CodeMySpecPreview.Application do
          query: Application.get_env(:code_my_spec_preview, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: CodeMySpecPreview.PubSub},
         CodeMySpecPreview.Store,
-        {Task.Supervisor, name: CodeMySpecPreview.TaskSupervisor}
+        {Task.Supervisor, name: CodeMySpecPreview.TaskSupervisor},
+        CodeMySpecPreview.Capacity
       ] ++
         CodeMySpecPreview.Builds.child_specs() ++
         [
-          Supervisor.child_spec({Task, &CodeMySpecPreview.Builder.build_seed/0},
+          Supervisor.child_spec(
+            {Task,
+             fn ->
+               CodeMySpecPreview.Capacity.with_slot(&CodeMySpecPreview.Builder.build_seed/0)
+             end},
             id: :seed,
             restart: :temporary
           ),

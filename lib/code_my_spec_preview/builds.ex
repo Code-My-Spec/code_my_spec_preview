@@ -24,6 +24,9 @@ defmodule CodeMySpecPreview.Builds do
     ]
   end
 
+  @doc false
+  def registry, do: @registry
+
   @doc "A slug is one DNS label: lowercase letters, digits and inner hyphens."
   def valid_slug?(slug), do: is_binary(slug) and Regex.match?(@slug, slug)
 
