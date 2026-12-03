@@ -34,6 +34,7 @@ window.phoenixBrowserSocket = {
     sockets.set(id, socket);
     const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
     const headers = [
+      ["host", new URL(url).host],
       ["upgrade", "websocket"],
       ["connection", "Upgrade"],
       ["sec-websocket-version", "13"],
@@ -44,7 +45,7 @@ window.phoenixBrowserSocket = {
       .call("phoenix_browser", { method: "GET", url, headers, websocket: id }, { timeoutMs: 120_000 })
       .then((reply) => {
         if (!sockets.has(id)) return;
-        if (!reply.websocket) throw new Error(`handshake answered ${reply.status}`);
+        if (!reply.websocket) throw new Error(`handshake answered ${reply.status}: ${reply.body}`);
         socket.pid = reply.websocket;
         callbacks.open();
         for (const [op, data] of socket.early) callbacks.frame(op, data);
