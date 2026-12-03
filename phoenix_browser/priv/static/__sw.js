@@ -13,10 +13,23 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(forward(event.request));
 });
 
+// The page running the BEAM. A tab of its own is the usual case. Shown inside
+// another site's page it is a nested frame, like the app frame it holds, so
+// ask: only the host answers.
 async function hostWindow() {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const hosts = windows.filter((c) => c.frameType === "top-level");
-  return hosts.find((c) => c.focused) ?? hosts[0];
+  if (hosts.length) return hosts.find((c) => c.focused) ?? hosts[0];
+  return Promise.any(windows.map(isHost)).catch(() => undefined);
+}
+
+function isHost(client) {
+  return new Promise((resolve, reject) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => resolve(client);
+    setTimeout(reject, 2000);
+    client.postMessage({ type: "phoenix_browser:host?" }, [channel.port2]);
+  });
 }
 
 async function forward(request) {

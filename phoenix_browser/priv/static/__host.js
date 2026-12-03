@@ -22,8 +22,10 @@ if (!window.crossOriginIsolated) {
 let popcorn;
 
 navigator.serviceWorker.onmessage = async (event) => {
-  if (event.data?.type !== "phoenix_browser:request") return;
   const port = event.ports[0];
+  // The Service Worker asking which page runs the BEAM (see __sw.js).
+  if (event.data?.type === "phoenix_browser:host?") return port.postMessage(true);
+  if (event.data?.type !== "phoenix_browser:request") return;
   try {
     const reply = await popcorn.call("phoenix_browser", event.data.request, { timeoutMs: 120_000 });
     port.postMessage({ ok: true, reply });
