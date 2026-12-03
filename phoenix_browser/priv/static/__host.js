@@ -21,6 +21,66 @@ if (!window.crossOriginIsolated) {
 
 let popcorn;
 
+// WebSockets from the app frame (__ws.js), carried to PhoenixBrowser.WebSocket:
+// the handshake is a request, then frames go to the connection's pid and
+// come back as events. Sockets by id, each with the frame's callbacks.
+const sockets = new Map();
+let lastSocket = 0;
+
+window.phoenixBrowserSocket = {
+  open(url, protocols, callbacks) {
+    const id = String(++lastSocket);
+    const socket = { callbacks, pid: null, early: [] };
+    sockets.set(id, socket);
+    const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+    const headers = [
+      ["upgrade", "websocket"],
+      ["connection", "Upgrade"],
+      ["sec-websocket-version", "13"],
+      ["sec-websocket-key", key],
+      ...(protocols.length ? [["sec-websocket-protocol", protocols.join(", ")]] : []),
+    ];
+    popcorn
+      .call("phoenix_browser", { method: "GET", url, headers, websocket: id }, { timeoutMs: 120_000 })
+      .then((reply) => {
+        if (!sockets.has(id)) return;
+        if (!reply.websocket) throw new Error(`handshake answered ${reply.status}`);
+        socket.pid = reply.websocket;
+        callbacks.open();
+        for (const [op, data] of socket.early) callbacks.frame(op, data);
+        socket.early = null;
+      })
+      .catch((error) => {
+        console.error("[phoenix_browser] websocket", error);
+        sockets.delete(id);
+        callbacks.close(1006);
+      });
+    return id;
+  },
+  send(id, op, data) {
+    const socket = sockets.get(id);
+    if (socket?.pid) popcorn.send(socket.pid, { op, data }).catch((error) => console.error(error));
+  },
+  close(id) {
+    const socket = sockets.get(id);
+    sockets.delete(id);
+    if (socket?.pid) popcorn.send(socket.pid, { op: "close" }).catch(() => {});
+  },
+};
+
+function fromBeam({ phoenix_browser_ws: id, op, data }) {
+  const socket = sockets.get(id);
+  if (!socket) return;
+  if (op === "close") {
+    sockets.delete(id);
+    return socket.callbacks.close(data);
+  }
+  if (op === "text" && typeof data !== "string") data = new TextDecoder().decode(data);
+  if (op === "binary") data = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  if (socket.early) socket.early.push([op, data]);
+  else socket.callbacks.frame(op, data);
+}
+
 navigator.serviceWorker.onmessage = async (event) => {
   const port = event.ports[0];
   // The Service Worker asking which page runs the BEAM (see __sw.js).
@@ -42,6 +102,7 @@ try {
     Popcorn.init({ timeoutsMs: { boot: 300_000, appStartup: 120_000 } }),
   ]);
   popcorn = instance;
+  popcorn.onEvent((message) => message?.phoenix_browser_ws && fromBeam(message));
 } catch (error) {
   fail("The app couldn't start.", error);
   throw error;

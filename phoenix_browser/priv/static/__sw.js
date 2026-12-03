@@ -65,15 +65,15 @@ async function forward(request) {
 
   let responseBody = [101, 204, 205, 304].includes(reply.status) ? null : reply.body;
   if (responseBody != null && (headers.get("content-type") ?? "").startsWith("text/html")) {
-    responseBody = withoutWebSocket(responseBody);
+    responseBody = withWebSocket(responseBody);
   }
   return new Response(responseBody, { status: reply.status, headers });
 }
 
-// There's no server to hold a WebSocket open, so make Phoenix's socket use
-// long polling, which works over plain requests.
-function withoutWebSocket(body) {
+// This worker can't answer WebSockets, so the page's go to the BEAM another
+// way (__ws.js), loaded before any of the page's own scripts.
+function withWebSocket(body) {
   const html = typeof body === "string" ? body : new TextDecoder().decode(body);
-  const shim = "<script>window.WebSocket = undefined;</script>";
+  const shim = '<script src="/__ws.js"></script>';
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + shim) : shim + html;
 }

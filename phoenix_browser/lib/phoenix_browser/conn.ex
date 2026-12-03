@@ -76,9 +76,13 @@ defmodule PhoenixBrowser.Conn do
     for segment <- String.split(path, "/"), segment != "", do: URI.decode(segment)
   end
 
-  # The response the endpoint sent, or a 500 if it crashed before sending one.
+  # The response the endpoint sent, `{:upgrade, {handler, state, opts}}` if
+  # it upgraded to a WebSocket, or a 500 if it crashed before either.
   defp collect(ref) do
     receive do
+      {^ref, {:upgrade, args}} ->
+        {:upgrade, args}
+
       {^ref, {:resp, status, headers, body}} ->
         reply(status, headers, body)
 
@@ -157,7 +161,13 @@ defmodule PhoenixBrowser.Conn do
   @impl true
   def inform(_state, _status, _headers), do: {:error, :not_supported}
 
+  # The process that ran the request becomes the connection (see `run/3`).
   @impl true
+  def upgrade(state, :websocket, args) do
+    send(state.owner, {state.ref, {:upgrade, args}})
+    {:ok, state}
+  end
+
   def upgrade(_state, _protocol, _opts), do: {:error, :not_supported}
 
   @impl true

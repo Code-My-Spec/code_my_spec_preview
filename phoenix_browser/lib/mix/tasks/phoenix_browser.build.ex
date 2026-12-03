@@ -37,7 +37,7 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
 
     static = Application.app_dir(:phoenix_browser, "priv/static")
 
-    for file <- ["index.html", "__host.js", "__sw.js", "__pg.js"] do
+    for file <- ["index.html", "__host.js", "__sw.js", "__pg.js", "__ws.js"] do
       File.cp!(Path.join(static, file), Path.join(out, file))
     end
 

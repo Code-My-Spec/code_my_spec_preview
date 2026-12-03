@@ -5,6 +5,8 @@ defmodule PhoenixBrowser.Handler do
   The Service Worker hands each request to the page, which calls this server
   through `Popcorn.Proxy` (`popcorn.call("phoenix_browser", request)`). Each
   request runs in its own process, so a long poll doesn't hold up the rest.
+  A WebSocket handshake (`"websocket"` set) that the endpoint upgrades keeps
+  its process as the connection (`PhoenixBrowser.WebSocket`).
 
   Requests are maps with string keys: `method`, `url` (absolute), `headers`
   (`[[name, value]]`) and `body` (binary). Replies are
@@ -33,9 +35,18 @@ defmodule PhoenixBrowser.Handler do
 
     Task.start(fn ->
       PhoenixBrowser.Migrator.ready()
-      reply = PhoenixBrowser.Conn.run(endpoint, request, cookies)
-      send(server, {:set_cookies, reply["headers"]})
-      GenServer.reply(from, reply)
+
+      case PhoenixBrowser.Conn.run(endpoint, request, cookies) do
+        {:upgrade, upgrade} when is_binary(request["websocket"]) ->
+          PhoenixBrowser.WebSocket.run(upgrade, request["websocket"], from)
+
+        {:upgrade, _} ->
+          GenServer.reply(from, %{"status" => 400, "headers" => [], "body" => ""})
+
+        reply ->
+          send(server, {:set_cookies, reply["headers"]})
+          GenServer.reply(from, reply)
+      end
     end)
 
     {:noreply, state}
