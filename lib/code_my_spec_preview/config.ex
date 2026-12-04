@@ -12,7 +12,8 @@ defmodule CodeMySpecPreview.Config do
     * `:max_output_bytes`: the most a build's files may add up to as sent,
       counting the brotli copy where there is one.
     * `:sandbox`: see `CodeMySpecPreview.Sandbox`.
-    * `:build_env`: the whole environment a build runs with.
+    * `:build_env`: the whole environment a build runs with, besides its
+      `HOME` (`CodeMySpecPreview.Builder.home/1`).
     * `:allow_path_sources`: whether a build may copy a local directory
       instead of cloning. Development and tests only.
     * `:phoenix_browser`: the phoenix_browser checkout each build adds to

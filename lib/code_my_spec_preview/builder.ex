@@ -50,21 +50,29 @@ defmodule CodeMySpecPreview.Builder do
 
     with :ok <- checkout({:git, url, token}, src, deadline),
          {:ok, generated?} <- maybe_generate(slug, src, token, app, module, deadline),
-         {:ok, result} <- build(slug, {:git, url, token}) do
+         {:ok, result} <- build_checked_out(slug, src, deadline) do
       {:ok, Map.put(result, :generated, generated?)}
     end
   end
 
   def build(slug, source) do
     src = Path.join([Config.get(:work_dir), "apps", slug, "src"])
-    cold? = not File.dir?(Path.join(src, "_build"))
-    timeout = if cold?, do: Config.get(:cold_timeout_ms), else: Config.get(:timeout_ms)
+    timeout = if cold?(src), do: Config.get(:cold_timeout_ms), else: Config.get(:timeout_ms)
     deadline = System.monotonic_time(:millisecond) + timeout
 
+    with :ok <- checkout(source, src, deadline) do
+      build_checked_out(slug, src, deadline)
+    end
+  end
+
+  # The checkout's clean keeps _build, so this is the same before and after.
+  defp cold?(src), do: not File.dir?(Path.join(src, "_build"))
+
+  defp build_checked_out(slug, src, deadline) do
+    cold? = cold?(src)
     dist = Path.join(src, @dist)
 
-    with :ok <- checkout(source, src, deadline),
-         :ok <- add_phoenix_browser(src),
+    with :ok <- add_phoenix_browser(src),
          :ok <- deps(slug, src, deadline),
          :ok <- if(cold?, do: timed("seed", fn -> seed(src) end), else: :ok),
          {:ok, out} <- step("compile", @compile_argv, src, deadline, mount: true),
@@ -434,10 +442,16 @@ defmodule CodeMySpecPreview.Builder do
   # build is prod: dev's code reloader and live reload can't run in the
   # browser.
   defp step(name, argv, src, deadline, opts \\ []) do
+    home = home(src)
+    File.mkdir_p!(home)
     extra_env = Keyword.get(opts, :env, %{})
-    env = Config.get(:build_env) |> Map.merge(%{"MIX_ENV" => "prod"}) |> Map.merge(extra_env)
+
+    env =
+      Config.get(:build_env)
+      |> Map.merge(%{"MIX_ENV" => "prod", "HOME" => home})
+      |> Map.merge(extra_env)
+
     timeout = deadline - System.monotonic_time(:millisecond)
-    work = Path.join(Config.get(:work_dir), "home")
 
     started = System.monotonic_time(:millisecond)
 
@@ -446,7 +460,7 @@ defmodule CodeMySpecPreview.Builder do
         cd: src,
         env: env,
         timeout: max(timeout, 0),
-        writable: [work],
+        writable: [home],
         readable: Keyword.get(opts, :readable, []) ++ toolchain(env),
         mount_at: if(opts[:mount], do: @mount)
       )
@@ -467,6 +481,23 @@ defmodule CodeMySpecPreview.Builder do
            step: name,
            output: redact(out, opts[:secret]) <> "\n(build stopped: over its time limit)"
          }}
+    end
+  end
+
+  @doc """
+  The home dir of the build that runs in `dir`: one per app
+  (`<work_dir>/apps/<slug>/home`), and one for the seed. An app's build runs
+  its own code, which may write anything into its home (a `.gitconfig`, a
+  Mix archive): a home shared between apps would run one app's code in the
+  next app's build, next to that app's token. Hex and rebar come from the
+  read-only `MIX_HOME` in `:build_env` instead.
+  """
+  def home(dir) do
+    work = Config.get(:work_dir)
+
+    case dir |> Path.relative_to(work) |> Path.split() do
+      ["apps", slug | _] -> Path.join([work, "apps", slug, "home"])
+      ["seed" | _] -> Path.join([work, "seed", "home"])
     end
   end
 

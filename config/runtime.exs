@@ -44,7 +44,9 @@ if config_env() == :prod do
        end),
     build_env: %{
       "PATH" => System.get_env("PREVIEW_BUILD_PATH", "/usr/local/bin:/usr/bin:/bin"),
-      "HOME" => Path.join(work_dir, "home"),
+      # Hex and rebar, installed read-only by the image. Each build gets its
+      # own HOME (CodeMySpecPreview.Builder.home/1).
+      "MIX_HOME" => System.get_env("PREVIEW_MIX_HOME", "/usr/local/lib/mix"),
       "LANG" => "C.UTF-8"
     },
     # For testing an image against a directory mounted into it.

@@ -31,3 +31,6 @@ config :code_my_spec_preview, :api_secret, "test-secret"
 
 # Builds of different apps start together (CodeMySpecPreview.Capacity).
 config :code_my_spec_preview, :build_settle_ms, 0
+
+# Builds.AppServer's builder: fakes sources marked :fake, else the real one.
+config :code_my_spec_preview, :builder, CodeMySpecPreview.FakeBuilder

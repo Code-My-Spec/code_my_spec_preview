@@ -42,7 +42,8 @@ config :code_my_spec_preview, :previews,
   sandbox: :none,
   build_env: %{
     "PATH" => System.get_env("PATH", "/usr/bin:/bin"),
-    "HOME" => System.get_env("HOME", "/tmp"),
+    # Each build gets its own HOME; Hex and rebar come from here.
+    "MIX_HOME" => System.get_env("MIX_HOME", Path.expand("~/.mix")),
     "LANG" => "C.UTF-8"
   },
   allowed_repo_prefixes: ["https://github.com/Code-My-Spec/"],

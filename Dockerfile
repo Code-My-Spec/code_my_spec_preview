@@ -93,8 +93,14 @@ ENV LC_ALL=en_US.UTF-8
 
 # Checkouts, build caches and the release store. Mount a volume here: an
 # app's first build compiles every dep, so losing /data makes every app cold.
+# Hex and rebar for the builds, read-only to them (the sandbox mounts /usr
+# read-only), so one app's build can't change what the next one runs. Each
+# build's HOME is its own, under the work dir.
+RUN MIX_HOME=/usr/local/lib/mix mix local.hex --force \
+  && MIX_HOME=/usr/local/lib/mix mix local.rebar --force
+
 RUN useradd --create-home --uid 1000 preview \
-  && mkdir -p /data/work/home /data/store \
+  && mkdir -p /data/work /data/store \
   && chown -R preview /data
 VOLUME /data
 

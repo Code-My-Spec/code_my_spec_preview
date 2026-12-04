@@ -19,12 +19,16 @@ defmodule CodeMySpecPreview.Builds.AppServer do
   @impl true
   def handle_call(:delete, _from, state) do
     with {ref, pid, _} <- state.running do
-      Process.demonitor(ref, [:flush])
       Process.exit(pid, :kill)
+      # Gone before its files are removed.
+      receive do
+        {:DOWN, ^ref, :process, ^pid, _} -> :ok
+      end
     end
 
     waiting = if state.queued, do: elem(state.queued, 1), else: []
     reply = {:error, %{step: "deleted", output: "The app was deleted."}}
+    Builds.remove!(state.slug)
     for from <- state.callers ++ waiting, do: GenServer.reply(from, reply)
     {:stop, :normal, :ok, state}
   end
@@ -80,7 +84,7 @@ defmodule CodeMySpecPreview.Builds.AppServer do
   defp start(state, source) do
     task =
       Task.Supervisor.async_nolink(CodeMySpecPreview.TaskSupervisor, fn ->
-        Builder.build(state.slug, source)
+        Application.get_env(:code_my_spec_preview, :builder, Builder).build(state.slug, source)
       end)
 
     %{state | running: {task.ref, task.pid, System.monotonic_time(:millisecond)}}

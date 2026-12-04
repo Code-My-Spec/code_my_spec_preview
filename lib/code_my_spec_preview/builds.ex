@@ -39,20 +39,26 @@ defmodule CodeMySpecPreview.Builds do
   def build(slug, source) do
     true = valid_slug?(slug)
     GenServer.call(server(slug), {:build, source}, :infinity)
+  catch
+    # The app was deleted before its server took this request: build afresh.
+    :exit, {:normal, _} -> build(slug, source)
   end
 
   @doc """
   Stops `slug`'s builds (its callers get `{:error, %{step: "deleted"}}`) and
   removes its checkout, caches and releases. Deleting an unknown app is fine.
+
+  The app's own server does it, so no build of the app can start meanwhile.
   """
   def delete(slug) do
     true = valid_slug?(slug)
+    GenServer.call(server(slug), :delete, :infinity)
+  catch
+    :exit, {:normal, _} -> delete(slug)
+  end
 
-    case Registry.lookup(@registry, slug) do
-      [{pid, _}] -> GenServer.call(pid, :delete, :infinity)
-      [] -> :ok
-    end
-
+  @doc false
+  def remove!(slug) do
     File.rm_rf!(Path.join([CodeMySpecPreview.Config.get(:work_dir), "apps", slug]))
     CodeMySpecPreview.Store.delete!(slug)
   end
