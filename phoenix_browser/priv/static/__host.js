@@ -146,6 +146,52 @@ function syncUrl() {
   } catch {}
 }
 
+// Swaps a new build into the running BEAM (PhoenixBrowser.HotReload), for
+// /__preview/preview.js: `app` is the new build's app bundle. A LiveView page
+// re-renders in place and keeps its state; any other page reloads in the
+// frame, which is quick now that the BEAM is up. Throws if it can't, and the
+// caller reloads the whole page.
+window.phoenixBrowser = {
+  async hotReload({ app }) {
+    const response = await fetch(app);
+    if (!response.ok) throw new Error(`app bundle: ${response.status}`);
+    const tar = new Uint8Array(await response.arrayBuffer());
+    const reply = await popcorn.call("phoenix_browser", { hot_reload: toBase64(tar) }, { timeoutMs: 60_000 });
+    if (!reply.ok) throw new Error(reply.error);
+
+    const doc = frame.contentDocument;
+    const assets = reply.static ?? {};
+    const scriptChanged = [...(doc?.querySelectorAll("script[src]") ?? [])].some((s) => moved(s.src, assets));
+    if (doc?.querySelector("[data-phx-main]") && !scriptChanged) {
+      for (const link of doc.querySelectorAll("link[rel=stylesheet]")) {
+        if (moved(link.href, assets)) link.href = assets[logicalPath(link.href)];
+      }
+    } else {
+      frame.contentWindow.location.reload();
+    }
+    return reply;
+  },
+};
+
+// `assets` maps each stylesheet and script ("/assets/css/app.css") to its
+// digested path in the new build: has this one's digest changed?
+function moved(href, assets) {
+  const url = new URL(href);
+  const next = assets[logicalPath(href)];
+  return Boolean(next) && next !== url.pathname + url.search;
+}
+
+function logicalPath(href) {
+  return new URL(href).pathname.replace(/-[0-9a-f]{32}(?=\.(css|js)$)/, "");
+}
+
+function toBase64(bytes) {
+  if (bytes.toBase64) return bytes.toBase64();
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
 frame.addEventListener("load", () => {
   boot.style.display = "none";
   frame.style.display = "block";

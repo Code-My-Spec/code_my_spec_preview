@@ -18,6 +18,9 @@ defmodule PhoenixBrowser.Migrator do
   @doc "Returns once the database is migrated."
   def ready, do: GenServer.call(__MODULE__, :ready, :infinity)
 
+  @doc "Migrates again on the next `ready/0`: a hot reload may bring new migrations."
+  def pending, do: GenServer.call(__MODULE__, :pending)
+
   @impl true
   def init(nil), do: {:ok, :pending}
 
@@ -27,6 +30,7 @@ defmodule PhoenixBrowser.Migrator do
   end
 
   def handle_call(:ready, _from, :done), do: {:reply, :ok, :done}
+  def handle_call(:pending, _from, _state), do: {:reply, :ok, :pending}
 
   defp migrate do
     if Code.ensure_loaded?(@compiled) do

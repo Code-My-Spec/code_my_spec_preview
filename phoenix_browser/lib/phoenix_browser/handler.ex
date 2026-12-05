@@ -30,6 +30,12 @@ defmodule PhoenixBrowser.Handler do
   def init(nil), do: {:ok, %{cookies: %{}, origin: nil}}
 
   @impl true
+  # A new build of the app, from the page (see PhoenixBrowser.HotReload).
+  # Here, so two reloads never overlap and no request starts mid-swap.
+  def handle_call(%{"hot_reload" => tar}, _from, state) do
+    {:reply, PhoenixBrowser.HotReload.apply(Base.decode64!(tar)), state}
+  end
+
   def handle_call(%{"url" => url} = request, from, state) do
     endpoint = PhoenixBrowser.endpoint()
     state = put_origin(endpoint, url, state)

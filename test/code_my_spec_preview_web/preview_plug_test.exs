@@ -125,4 +125,37 @@ defmodule CodeMySpecPreviewWeb.PreviewPlugTest do
       assert response(conn, 404)
     end
   end
+
+  describe "hot_swap/2" do
+    # Release files as a template-only edit changes them: the app bundle
+    # (renamed with its hash) and Popcorn's manifest, which names it.
+    @old_app "/__popcorn/otp/lib/app.#{String.duplicate("a", 64)}.tar"
+    @new_app "/__popcorn/otp/lib/app.#{String.duplicate("b", 64)}.tar"
+    @base %{
+      "/index.html" => "h1",
+      "/__popcorn/beam.wasm" => "h2",
+      "/__popcorn/beam.wasm.br" => "h3"
+    }
+
+    defp release(app, manifest),
+      do:
+        Map.merge(@base, %{
+          app => "app",
+          (app <> ".br") => "app-br",
+          "/__popcorn/otp/manifest.json" => manifest
+        })
+
+    test "a build that changed only the app bundle swaps in the new bundle" do
+      assert PreviewPlug.hot_swap(release(@old_app, "m1"), release(@new_app, "m2")) == @new_app
+    end
+
+    test "a change to anything else reloads" do
+      new = release(@new_app, "m2") |> Map.put("/__popcorn/beam.wasm.br", "h4")
+      assert PreviewPlug.hot_swap(release(@old_app, "m1"), new) == nil
+    end
+
+    test "a build that didn't change the app bundle reloads" do
+      assert PreviewPlug.hot_swap(release(@old_app, "m1"), release(@old_app, "m1")) == nil
+    end
+  end
 end

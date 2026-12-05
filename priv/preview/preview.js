@@ -1,8 +1,9 @@
-// Served by the preview server into every preview page: reloads the page
-// after a successful build, and shows the "Built with CodeMySpec" badge.
+// Served by the preview server into every preview page: after a successful
+// build, swaps it into the running app or reloads the page, and shows the
+// "Built with CodeMySpec" badge.
 (() => {
   const meta = document.querySelector("meta[name='preview-release']")
-  const shown = meta ? meta.content : null
+  let shown = meta ? meta.content : null
   const events = new EventSource("/__preview/events")
 
   // On (re)connect the server says which release is current. If a build
@@ -10,7 +11,27 @@
   events.addEventListener("hello", e => {
     if (e.data && shown !== null && e.data !== shown) location.reload()
   })
-  events.addEventListener("built", () => location.reload())
+
+  // A build that changed only the app's own code comes with its bundle
+  // (`app`): swap it into the running app (phoenix_browser's __host.js),
+  // keeping its state. Anything else, or a failed swap, reloads the page.
+  // Swaps run one after another, never overlapping.
+  let swapping = Promise.resolve()
+  events.addEventListener("built", e => {
+    let built
+    try { built = JSON.parse(e.data) } catch { return location.reload() }
+    swapping = swapping.then(async () => {
+      if (!built.app || !window.phoenixBrowser?.hotReload) return location.reload()
+      try {
+        const reply = await window.phoenixBrowser.hotReload({ app: built.app })
+        shown = built.id
+        console.info("[preview] hot reload", reply)
+      } catch (error) {
+        console.warn("[preview] hot reload failed, reloading", error)
+        location.reload()
+      }
+    })
+  })
 
   const badge = () => {
     const a = document.createElement("a")

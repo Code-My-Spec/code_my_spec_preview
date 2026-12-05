@@ -10,7 +10,8 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
       boots the whole app in the browser (see `phoenix_browser`), which then
       answers that path itself.
     * `/__preview/events` streams `built` events, and `/__preview/preview.js`
-      (added to the host page) reloads the page on one and shows the badge.
+      (added to the host page) swaps the new build into the running app on
+      one, or reloads the page, and shows the badge.
 
   Every response is cross-origin isolated (COOP/COEP), which Popcorn needs,
   and embeddable from another origin (CORP), which the preview pane needs.
@@ -26,6 +27,12 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
   alias CodeMySpecPreview.{Builds, Config, Store}
 
   @heartbeat_ms 25_000
+
+  # Popcorn's bundle of the project's own apps (ebin and priv).
+  @app_bundle ~r{\A/__popcorn/otp/lib/app\.[0-9a-f]+\.tar\z}
+  # What else a build that only changed the app bundle changes: Popcorn's
+  # list of bundles, which names it.
+  @hot_ok ["/__popcorn/otp/manifest.json"]
 
   @impl true
   def init(opts), do: opts
@@ -184,23 +191,48 @@ defmodule CodeMySpecPreviewWeb.PreviewPlug do
     # The release this connection started on: a page that missed a build
     # while disconnected compares it with its own and reloads.
     case chunk(conn, "event: hello\ndata: #{current && current["id"]}\n\n") do
-      {:ok, conn} -> stream_events(conn)
+      {:ok, conn} -> stream_events(conn, current)
       {:error, _} -> conn
     end
   end
 
-  defp stream_events(conn) do
-    message =
+  # `shown` is the release the page has: a build that changed only the
+  # app's own bundle goes out with that bundle's path, for preview.js to
+  # swap in without a reload (see PhoenixBrowser.HotReload).
+  defp stream_events(conn, shown) do
+    {message, shown} =
       receive do
-        {:built, release} -> "event: built\ndata: #{release["id"]}\n\n"
+        {:built, release} ->
+          data = %{
+            "id" => release["id"],
+            "app" => shown && hot_swap(shown["files"], release["files"])
+          }
+
+          {"event: built\ndata: #{Jason.encode!(data)}\n\n", release}
       after
-        @heartbeat_ms -> ": ping\n\n"
+        @heartbeat_ms -> {": ping\n\n", shown}
       end
 
     case chunk(conn, message) do
-      {:ok, conn} -> stream_events(conn)
+      {:ok, conn} -> stream_events(conn, shown)
       {:error, _} -> conn
     end
+  end
+
+  @doc """
+  The new app bundle's path if it is all that changed from `old` to `new`
+  (release files, `url_path => hash`), else nil. Compressed copies count as
+  their file.
+  """
+  def hot_swap(old, new) do
+    changed =
+      for path <- Map.keys(old) ++ Map.keys(new),
+          old[path] != new[path],
+          uniq: true,
+          do: String.replace(path, ~r/\.(br|gz)\z/, "")
+
+    {apps, others} = Enum.split_with(changed, &(&1 =~ @app_bundle))
+    if others -- @hot_ok == [], do: Enum.find(apps, &Map.has_key?(new, &1))
   end
 
   ## Pages
