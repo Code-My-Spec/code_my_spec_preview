@@ -35,6 +35,9 @@ defmodule CodeMySpecPreview.Config do
       syncs between a person's devices through that platform, where the app
       is registered under its slug with the preview's origin. Without it the
       data stays in each browser.
+    * `:sync_urls` (optional): the platforms a build request may ask for by
+      name (`"sync_url"`), for one builder serving several environments.
+      Default: `:sync_url` alone.
   """
 
   def get(key),
@@ -42,6 +45,12 @@ defmodule CodeMySpecPreview.Config do
 
   def sync_url,
     do: Application.fetch_env!(:code_my_spec_preview, :previews) |> Keyword.get(:sync_url)
+
+  @doc "The sync platforms a build request may name with `sync_url`."
+  def sync_urls do
+    previews = Application.fetch_env!(:code_my_spec_preview, :previews)
+    Keyword.get(previews, :sync_urls) || List.wrap(Keyword.get(previews, :sync_url))
+  end
 
   def preview_url(slug), do: String.replace(get(:public_url), "{slug}", slug)
 end

@@ -8,6 +8,8 @@ defmodule CodeMySpecPreviewWeb.BuildController do
   Body: `{"repo_url": "...", "token": "..."}`, where the URL must start with
   one of the configured `:allowed_repo_prefixes` and the token can read it.
   Where path sources are allowed (development, tests), `{"path": "..."}`.
+  Either may add `"sync_url"`, one of the configured sync platforms, for the
+  app's data to sync through that one (`generate` takes it too).
 
   200: `{"ok": true, "preview_url", "build_ms", "warnings", "release_id"}`.
   422: `{"ok": false, "step", "compiler_output"}`.
@@ -30,7 +32,8 @@ defmodule CodeMySpecPreviewWeb.BuildController do
 
   def create(conn, %{"slug" => slug} = params) do
     with true <- Builds.valid_slug?(slug) || {:bad, "slug must be one lowercase DNS label"},
-         {:ok, source} <- source(params) do
+         {:ok, source} <- source(params),
+         {:ok, source} <- synced(params, source) do
       answer(conn, Builds.build(slug, source), %{})
     else
       {:bad, message} -> bad(conn, message)
@@ -44,9 +47,9 @@ defmodule CodeMySpecPreviewWeb.BuildController do
          true <-
            matches?(params["module"], ~r/\A[A-Z][A-Za-z0-9]*\z/) ||
              {:bad, "module must be CamelCase"},
-         {:ok, {:git, url, token}} <- git_source(params) do
-      source = {:generate, url, token, params["app"], params["module"]}
-
+         {:ok, {:git, url, token}} <- git_source(params),
+         {:ok, source} <-
+           synced(params, {:generate, url, token, params["app"], params["module"]}) do
       case Builds.build(slug, source) do
         {:ok, result} -> answer(conn, {:ok, result}, %{generated: result.generated})
         error -> answer(conn, error, %{})
@@ -90,6 +93,15 @@ defmodule CodeMySpecPreviewWeb.BuildController do
   end
 
   defp bad(conn, message), do: conn |> put_status(400) |> json(%{ok: false, error: message})
+
+  # A request may name the sync platform its app uses, from those configured.
+  defp synced(%{"sync_url" => url}, source) when is_binary(url) do
+    if url in Config.sync_urls(),
+      do: {:ok, {:synced, url, source}},
+      else: {:bad, "sync_url is not a configured sync platform"}
+  end
+
+  defp synced(_params, source), do: {:ok, source}
 
   defp source(%{"repo_url" => _, "token" => _} = params), do: git_source(params)
 

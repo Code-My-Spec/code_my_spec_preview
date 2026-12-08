@@ -60,6 +60,7 @@ The `Dockerfile` image runs the release and the builds it starts. It reads:
 | `PREVIEW_SANDBOX` | `bwrap` (default) or `none` |
 | `PREVIEW_GENERATOR_ARCHIVES` | Mix archives dir holding `cms_new`; the image installs it at `/opt/cms_new/archives` |
 | `PREVIEW_SYNC_URL` | the sync platform; with it each app's data syncs between a person's devices (unset: it stays in the browser) |
+| `PREVIEW_SYNC_URLS` | comma-separated platforms a build request may name with `"sync_url"`, so one server builds for development and production |
 | `PREVIEW_PHOENIX_BROWSER` | the `phoenix_browser` dir builds add as a dep; the image copies this repo's to `/opt/phoenix_browser` |
 
 Every build command runs from an empty environment and, with `bwrap`, in a

@@ -9,6 +9,9 @@ defmodule CodeMySpecPreview.Builder do
   Each app keeps its checkout, `deps` and `_build` between builds under
   `<work_dir>/apps/<slug>/src`, so only the first build compiles every dep.
 
+  `{:synced, sync_url, source}` builds `source` to sync through that platform
+  instead of the configured one (`CodeMySpecPreview.Config`, `:sync_urls`).
+
   A source is `{:git, url, token}` (the `main` branch; the token is sent as a
   header, never written into the checkout) or `{:path, dir}` (copied; for
   development and tests).
@@ -44,31 +47,34 @@ defmodule CodeMySpecPreview.Builder do
   Returns `{:ok, %{release: release, warnings: [String.t()], generated: boolean}}`
   or `{:error, %{step: String.t(), output: String.t()}}`.
   """
-  def build(slug, {:generate, url, token, app, module}) do
+  def build(slug, {:synced, sync_url, source}), do: build(slug, source, sync_url)
+  def build(slug, source), do: build(slug, source, Config.sync_url())
+
+  defp build(slug, {:generate, url, token, app, module}, sync_url) do
     src = Path.join([Config.get(:work_dir), "apps", slug, "src"])
     deadline = System.monotonic_time(:millisecond) + Config.get(:cold_timeout_ms)
 
     with :ok <- checkout({:git, url, token}, src, deadline),
          {:ok, generated?} <- maybe_generate(slug, src, token, app, module, deadline),
-         {:ok, result} <- build_checked_out(slug, src, deadline) do
+         {:ok, result} <- build_checked_out(slug, src, deadline, sync_url) do
       {:ok, Map.put(result, :generated, generated?)}
     end
   end
 
-  def build(slug, source) do
+  defp build(slug, source, sync_url) do
     src = Path.join([Config.get(:work_dir), "apps", slug, "src"])
     timeout = if cold?(src), do: Config.get(:cold_timeout_ms), else: Config.get(:timeout_ms)
     deadline = System.monotonic_time(:millisecond) + timeout
 
     with :ok <- checkout(source, src, deadline) do
-      build_checked_out(slug, src, deadline)
+      build_checked_out(slug, src, deadline, sync_url)
     end
   end
 
   # The checkout's clean keeps _build, so this is the same before and after.
   defp cold?(src), do: not File.dir?(Path.join(src, "_build"))
 
-  defp build_checked_out(slug, src, deadline) do
+  defp build_checked_out(slug, src, deadline, sync_url) do
     cold? = cold?(src)
     dist = Path.join(src, @dist)
 
@@ -77,7 +83,7 @@ defmodule CodeMySpecPreview.Builder do
          :ok <- if(cold?, do: timed("seed", fn -> seed(src) end), else: :ok),
          {:ok, out} <- step("compile", @compile_argv, src, deadline, mount: true),
          {:ok, build_out} <-
-           step("build", build_argv(slug), src, deadline, mount: true),
+           step("build", build_argv(slug, sync_url), src, deadline, mount: true),
          :ok <- timed("share", fn -> Shared.rewrite!(dist) end),
          {:ok, files} <- timed("collect", fn -> collect(dist) end) do
       release = Store.publish!(slug, files, [])
@@ -236,9 +242,9 @@ defmodule CodeMySpecPreview.Builder do
   # added to the checkout's mix.exs, which the next checkout restores.
   # With a sync platform configured, the app's data syncs through it, as
   # the app with this slug there.
-  defp build_argv(slug) do
+  defp build_argv(slug, sync_url) do
     sync =
-      case Config.sync_url() do
+      case sync_url do
         nil -> []
         url -> ["--sync-url", url, "--sync-app", slug]
       end

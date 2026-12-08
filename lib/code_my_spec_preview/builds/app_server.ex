@@ -50,9 +50,13 @@ defmodule CodeMySpecPreview.Builds.AppServer do
 
   # The newest source, except that a generate never gives way to a plain
   # build: it builds main too, and its callers wait to have the app made.
-  defp newer(_older, {:generate, _, _, _, _} = source), do: source
-  defp newer({:generate, _, _, _, _} = older, _source), do: older
-  defp newer(_older, source), do: source
+  defp newer(older, source) do
+    if generate?(older) and not generate?(source), do: older, else: source
+  end
+
+  defp generate?({:synced, _url, source}), do: generate?(source)
+  defp generate?({:generate, _, _, _, _}), do: true
+  defp generate?(_source), do: false
 
   @impl true
   def handle_info({Capacity, :go}, %{running: :waiting, queued: {source, callers}} = state) do

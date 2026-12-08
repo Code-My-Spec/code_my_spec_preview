@@ -26,6 +26,12 @@ if sync_url = System.get_env("PREVIEW_SYNC_URL") do
   config :code_my_spec_preview, :previews, sync_url: sync_url
 end
 
+# The platforms a build request may name instead ("sync_url" in its body):
+# one builder serves development, UAT and production, each with its own.
+if sync_urls = System.get_env("PREVIEW_SYNC_URLS") do
+  config :code_my_spec_preview, :previews, sync_urls: String.split(sync_urls, ",", trim: true)
+end
+
 if config_env() == :prod do
   config :code_my_spec_preview, CodeMySpecPreviewWeb.Endpoint,
     http: [port: String.to_integer(System.get_env("PORT", "4000"))]

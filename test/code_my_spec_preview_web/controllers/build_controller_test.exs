@@ -35,4 +35,17 @@ defmodule CodeMySpecPreviewWeb.BuildControllerTest do
     body = conn |> post_build("demo", %{"path" => "/etc"}) |> json_response(400)
     assert body["error"] =~ "disabled"
   end
+
+  test "rejects a sync platform that isn't configured", %{conn: conn} do
+    body =
+      conn
+      |> post_build("demo", %{
+        "repo_url" => "https://github.com/Code-My-Spec/app",
+        "token" => "t",
+        "sync_url" => "https://sync.elsewhere.example"
+      })
+      |> json_response(400)
+
+    assert body["error"] =~ "not a configured sync platform"
+  end
 end
