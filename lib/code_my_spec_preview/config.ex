@@ -31,10 +31,17 @@ defmodule CodeMySpecPreview.Config do
       builds may run at once, the free memory another one needs to start,
       and how full the disk may get before the apps built longest ago are
       deleted (nil: never). See `CodeMySpecPreview.Capacity`.
+    * `:sync_url` (optional): the sync platform. With it, each app's data
+      syncs between a person's devices through that platform, where the app
+      is registered under its slug with the preview's origin. Without it the
+      data stays in each browser.
   """
 
   def get(key),
     do: Application.fetch_env!(:code_my_spec_preview, :previews) |> Keyword.fetch!(key)
+
+  def sync_url,
+    do: Application.fetch_env!(:code_my_spec_preview, :previews) |> Keyword.get(:sync_url)
 
   def preview_url(slug), do: String.replace(get(:public_url), "{slug}", slug)
 end

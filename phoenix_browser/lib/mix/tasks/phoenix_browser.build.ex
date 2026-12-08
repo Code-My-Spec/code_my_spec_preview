@@ -6,6 +6,10 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
 
       MIX_ENV=prod mix phoenix_browser.build --out-dir dist
 
+  With `--sync-url URL --sync-app SLUG` the app's data syncs between a
+  person's devices through the sync platform at URL, as its app SLUG
+  (`PhoenixBrowser.Sync`). Without them the data stays in each browser.
+
   Runs `assets.deploy` if the project has it, then `popcorn.cook`. Serve the
   directory with `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: require-corp`, and answer unknown paths with
@@ -17,7 +21,8 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
 
   @impl true
   def run(args) do
-    {opts, _} = OptionParser.parse!(args, strict: [out_dir: :string])
+    {opts, _} =
+      OptionParser.parse!(args, strict: [out_dir: :string, sync_url: :string, sync_app: :string])
     out = Path.expand(opts[:out_dir] || "dist")
 
     if Mix.env() != :prod do
@@ -37,8 +42,14 @@ defmodule Mix.Tasks.PhoenixBrowser.Build do
 
     static = Application.app_dir(:phoenix_browser, "priv/static")
 
-    for file <- ["index.html", "__host.js", "__sw.js", "__pg.js", "__ws.js"] do
+    for file <- ["index.html", "__host.js", "__sw.js", "__pg.js", "__ws.js", "__sync.js"] do
       File.cp!(Path.join(static, file), Path.join(out, file))
+    end
+
+    # Where the app's data syncs through, and as which app (__sync.js).
+    if opts[:sync_url] && opts[:sync_app] do
+      sync = %{url: String.trim_trailing(opts[:sync_url], "/"), app: opts[:sync_app]}
+      File.write!(Path.join(out, "__sync.json"), JSON.encode!(sync))
     end
 
     # PGlite runs in a worker the page starts; it isn't part of the BEAM image.

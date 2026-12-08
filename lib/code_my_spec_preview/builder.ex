@@ -77,9 +77,7 @@ defmodule CodeMySpecPreview.Builder do
          :ok <- if(cold?, do: timed("seed", fn -> seed(src) end), else: :ok),
          {:ok, out} <- step("compile", @compile_argv, src, deadline, mount: true),
          {:ok, build_out} <-
-           step("build", ["mix", "phoenix_browser.build", "--out-dir", @dist], src, deadline,
-             mount: true
-           ),
+           step("build", build_argv(slug), src, deadline, mount: true),
          :ok <- timed("share", fn -> Shared.rewrite!(dist) end),
          {:ok, files} <- timed("collect", fn -> collect(dist) end) do
       release = Store.publish!(slug, files, [])
@@ -236,6 +234,18 @@ defmodule CodeMySpecPreview.Builder do
 
   # The app as generated knows nothing of the browser build: the dep is
   # added to the checkout's mix.exs, which the next checkout restores.
+  # With a sync platform configured, the app's data syncs through it, as
+  # the app with this slug there.
+  defp build_argv(slug) do
+    sync =
+      case Config.sync_url() do
+        nil -> []
+        url -> ["--sync-url", url, "--sync-app", slug]
+      end
+
+    ["mix", "phoenix_browser.build", "--out-dir", @dist] ++ sync
+  end
+
   defp add_phoenix_browser(src) do
     mix = Path.join(src, "mix.exs")
     dep = "{:phoenix_browser, path: #{inspect(Config.get(:phoenix_browser))}},"

@@ -22,7 +22,8 @@ defmodule PhoenixBrowser.Application do
 
     mailbox = if PhoenixBrowser.Mailbox.available?(), do: [PhoenixBrowser.Mailbox], else: []
 
-    Supervisor.start_link(mailbox ++ [PhoenixBrowser.Migrator, PhoenixBrowser.Handler],
+    Supervisor.start_link(
+      mailbox ++ [PhoenixBrowser.Migrator, PhoenixBrowser.Sync.Carrier, PhoenixBrowser.Handler],
       strategy: :one_for_one
     )
   end

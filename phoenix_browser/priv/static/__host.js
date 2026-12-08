@@ -3,6 +3,7 @@
 // them to the app's endpoint (PhoenixBrowser.Handler) and returns the reply.
 import { Popcorn } from "/__popcorn/index.mjs";
 import "/__pg.js";
+import "/__sync.js";
 
 const boot = document.getElementById("boot");
 const frame = document.getElementById("app");
@@ -131,6 +132,8 @@ try {
   ]);
   popcorn = instance;
   popcorn.onEvent((message) => message?.phoenix_browser_ws && fromBeam(message));
+  // What other devices send goes to PhoenixBrowser.Sync.Carrier.
+  window.PhoenixBrowserSync.listen((json) => popcorn.call("phoenix_browser_sync", { peer: json }).catch(() => {}));
 } catch (error) {
   fail("The app couldn't start.", error);
   throw error;

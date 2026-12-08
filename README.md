@@ -59,6 +59,7 @@ The `Dockerfile` image runs the release and the builds it starts. It reads:
 | `PREVIEW_WORK_DIR`, `PREVIEW_STORE_DIR` | default `/data/work`, `/data/store`; mount a volume at `/data` |
 | `PREVIEW_SANDBOX` | `bwrap` (default) or `none` |
 | `PREVIEW_GENERATOR_ARCHIVES` | Mix archives dir holding `cms_new`; the image installs it at `/opt/cms_new/archives` |
+| `PREVIEW_SYNC_URL` | the sync platform; with it each app's data syncs between a person's devices (unset: it stays in the browser) |
 | `PREVIEW_PHOENIX_BROWSER` | the `phoenix_browser` dir builds add as a dep; the image copies this repo's to `/opt/phoenix_browser` |
 
 Every build command runs from an empty environment and, with `bwrap`, in a

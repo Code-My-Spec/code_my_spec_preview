@@ -53,6 +53,8 @@ if config_env() == :prod do
     allow_path_sources: System.get_env("PREVIEW_ALLOW_PATH_SOURCES") == "true",
     # The image installs phoenix_browser here; every build adds it as a path dep.
     phoenix_browser: System.get_env("PREVIEW_PHOENIX_BROWSER", "/opt/phoenix_browser"),
+    # The sync platform, such as "https://sync.example". Unset: no sync.
+    sync_url: System.get_env("PREVIEW_SYNC_URL"),
     # The image installs cms_new here, outside /data (a volume would hide it).
     generator: [
       command: ~w(mix cms.new),

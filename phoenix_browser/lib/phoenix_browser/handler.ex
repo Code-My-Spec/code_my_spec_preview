@@ -44,8 +44,12 @@ defmodule PhoenixBrowser.Handler do
 
     Task.start(fn ->
       PhoenixBrowser.Migrator.ready()
+      PhoenixBrowser.Sync.Carrier.start()
+      result = answer(endpoint, request, cookies)
+      # Anything but a read may have written: its changes go out now.
+      if request["method"] not in ["GET", "HEAD"], do: PhoenixBrowser.Sync.Carrier.wrote()
 
-      case {answer(endpoint, request, cookies), request["websocket"]} do
+      case {result, request["websocket"]} do
         {{:upgrade, upgrade}, id} when is_binary(id) ->
           PhoenixBrowser.WebSocket.run(upgrade, id, from)
 
