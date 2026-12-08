@@ -402,7 +402,16 @@ defmodule CodeMySpecPreview.Builder do
 
     argv =
       generator[:command] ++
-        [out, "--app", app, "--module", module, "--no-install", "--no-version-check"]
+        [
+          out,
+          "--app",
+          app,
+          "--module",
+          module,
+          "--binary-id",
+          "--no-install",
+          "--no-version-check"
+        ]
 
     step("generate", argv, cd, deadline, env: env, readable: readable)
   end
