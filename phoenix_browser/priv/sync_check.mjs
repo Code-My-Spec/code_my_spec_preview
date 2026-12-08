@@ -3,16 +3,54 @@
 // platform on :4000 with the app registered for that origin, and USERS, a
 // JSON file {run, password} of a platform user one-<run>@example.com.
 //   PW_CORE=<playwright-core dir> CHROME=<chromium> USERS=users.json node sync_check.mjs
+//
+// Against a deployed platform: APP and PLATFORM (origins), SLUG, PLATFORM_KEY
+// (its API key) and RESEND_KEY. Then the devices sign in as a new
+// delivered+<run>@resend.dev user by the links the platform mails, read back
+// from Resend, and USERS is not needed.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PW_CORE);
-const { run, password } = JSON.parse(readFileSync(process.env.USERS, "utf8"));
-const APP = "http://localhost:4310", PLATFORM = "http://localhost:4000";
+const APP = process.env.APP || "http://localhost:4310", PLATFORM = process.env.PLATFORM || "http://localhost:4000";
+const SLUG = process.env.SLUG || "my-first-app", KEY = process.env.PLATFORM_KEY || "dev-platform-key";
+const RESEND = process.env.RESEND_KEY;
+const { run, password } = RESEND ? { run: Date.now().toString(36) } : JSON.parse(readFileSync(process.env.USERS, "utf8"));
+const MAIL = `delivered+${run}@resend.dev`;
+
+// The newest link the platform mailed to MAIL that no device has used yet, from Resend.
+const used = new Set();
+const mailedLink = async () => {
+  const resend = (path) => fetch(`https://api.resend.com${path}`, { headers: { authorization: `Bearer ${RESEND}` } }).then((r) => r.json());
+  for (let i = 0; i < 30; i++) {
+    const hit = ((await resend("/emails?limit=20")).data || []).find((e) => e.to.includes(MAIL) && !used.has(e.id));
+    if (hit) {
+      const link = ((await resend(`/emails/${hit.id}`)).text || "").match(new RegExp(`${PLATFORM}/users/log-in/[\\w-]+`));
+      if (link) { used.add(hit.id); return link[0]; }
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error("no sign-in mail arrived");
+};
+let registered = false;
+const mailSignIn = async (page) => {
+  const step = (m) => process.env.TRACE && console.log("   ", m, page.url().replace(/[\w-]{20,}/g, "<token>"));
+  await page.goto(`${PLATFORM}${registered ? "/users/log-in" : "/users/register"}`);
+  await page.waitForSelector("[data-phx-main].phx-connected");
+  const form = registered ? "#login_form_magic" : "#registration_form";
+  await page.fill(`${form} input[type=email]`, MAIL);
+  await page.click(`${form} button`);
+  registered = true;
+  step("asked for a link");
+  await page.goto(await mailedLink());
+  step("opened the link");
+  await page.waitForSelector("[data-phx-main].phx-connected");
+  await Promise.all([page.waitForURL((u) => !u.pathname.includes("log-in")), page.click("#confirmation_form button[name], #login_form button[name]")]);
+};
 const errors = [];
 const check = (label, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${label}`); if (!ok) process.exitCode = 1; };
 const browser = await chromium.launch({ executablePath: process.env.CHROME, headless: true });
-const setHosting = async (level) => (await fetch(`${PLATFORM}/api/apps/my-first-app`, { method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer dev-platform-key" }, body: JSON.stringify({ hosting: level }) })).status;
+const setHosting = async (level) => (await fetch(`${PLATFORM}/api/apps/${SLUG}`, { method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${KEY}` }, body: JSON.stringify({ hosting: level }) })).status;
 
 const device = async (name) => {
   const ctx = await browser.newContext();
@@ -20,12 +58,15 @@ const device = async (name) => {
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error") errors.push(`${name}: ${m.text().slice(0, 200)}`); });
   // Sign in on the platform, then let it hand this device to the app.
-  await page.goto(`${PLATFORM}/users/log-in`);
-  await page.waitForSelector("[data-phx-main].phx-connected");
-  await page.fill("#login_form_password input[type=email]", `one-${run}@example.com`);
-  await page.fill("#login_form_password input[type=password]", password);
-  await Promise.all([page.waitForURL((u) => !u.pathname.includes("log-in")), page.click("#login_form_password button[name]")]);
-  await page.goto(`${PLATFORM}/connect/my-first-app`);
+  if (RESEND) await mailSignIn(page);
+  else {
+    await page.goto(`${PLATFORM}/users/log-in`);
+    await page.waitForSelector("[data-phx-main].phx-connected");
+    await page.fill("#login_form_password input[type=email]", `one-${run}@example.com`);
+    await page.fill("#login_form_password input[type=password]", password);
+    await Promise.all([page.waitForURL((u) => !u.pathname.includes("log-in")), page.click("#login_form_password button[name]")]);
+  }
+  await page.goto(`${PLATFORM}/connect/${SLUG}`);
   await page.waitForURL((u) => u.origin === APP, { timeout: 30000 });
   await page.waitForFunction(() => document.querySelector("#app")?.contentDocument?.body?.innerText.length > 0, null, { timeout: 240000 });
   const d = { name, ctx, page };

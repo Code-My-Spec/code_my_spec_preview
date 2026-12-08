@@ -20,6 +20,12 @@ if System.get_env("PHX_SERVER") do
   config :code_my_spec_preview, CodeMySpecPreviewWeb.Endpoint, server: true
 end
 
+# The sync platform, in every environment, so a development server can build
+# apps that sync through a deployed one.
+if sync_url = System.get_env("PREVIEW_SYNC_URL") do
+  config :code_my_spec_preview, :previews, sync_url: sync_url
+end
+
 if config_env() == :prod do
   config :code_my_spec_preview, CodeMySpecPreviewWeb.Endpoint,
     http: [port: String.to_integer(System.get_env("PORT", "4000"))]
