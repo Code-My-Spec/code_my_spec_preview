@@ -22,9 +22,16 @@ defmodule PhoenixBrowser.MixProject do
     end
   end
 
+  # The sync that runs inside the app's database. PHOENIX_BROWSER_PGLITE_SYNC_PATH
+  # points at a checkout elsewhere.
+  defp pglite_sync do
+    {:pglite_sync, path: System.get_env("PHOENIX_BROWSER_PGLITE_SYNC_PATH") || "pglite_sync"}
+  end
+
   defp deps do
     [
       popcorn(),
+      pglite_sync(),
       {:phoenix, "~> 1.8"},
       {:plug, "~> 1.16"},
       {:ecto_sql, "~> 3.10", optional: true}

@@ -45,7 +45,7 @@ defmodule PhoenixBrowser.Handler do
     Task.start(fn ->
       PhoenixBrowser.Migrator.ready()
 
-      case {PhoenixBrowser.Conn.run(endpoint, request, cookies), request["websocket"]} do
+      case {answer(endpoint, request, cookies), request["websocket"]} do
         {{:upgrade, upgrade}, id} when is_binary(id) ->
           PhoenixBrowser.WebSocket.run(upgrade, id, from)
 
@@ -59,6 +59,18 @@ defmodule PhoenixBrowser.Handler do
     end)
 
     {:noreply, state}
+  end
+
+  # What the sync has recorded, for the page and for tests. Not the app's route, and not under /__, which the static host answers.
+  defp answer(endpoint, %{"url" => url} = request, cookies) do
+    case URI.parse(url).path do
+      "/_sync/status" ->
+        body = JSON.encode!(PhoenixBrowser.Sync.status())
+        %{"status" => 200, "headers" => [["content-type", "application/json"]], "body" => Base.encode64(body)}
+
+      _ ->
+        PhoenixBrowser.Conn.run(endpoint, request, cookies)
+    end
   end
 
   @impl true

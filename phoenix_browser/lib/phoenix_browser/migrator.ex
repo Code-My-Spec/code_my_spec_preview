@@ -34,7 +34,10 @@ defmodule PhoenixBrowser.Migrator do
 
   defp migrate do
     if Code.ensure_loaded?(@compiled) do
-      for {repo, migrations} <- apply(@compiled, :all, []), do: migrate(repo, migrations)
+      for {repo, migrations} <- apply(@compiled, :all, []) do
+        migrate(repo, migrations)
+        sync(repo)
+      end
     end
 
     :done
@@ -42,6 +45,14 @@ defmodule PhoenixBrowser.Migrator do
     error ->
       Logger.error("Migrations failed: " <> Exception.format(:error, error, __STACKTRACE__))
       :done
+  end
+
+  # After the migrations: the tables they made are what syncs. An app still
+  # runs if this fails, only on this device alone.
+  defp sync(repo) do
+    PhoenixBrowser.Sync.setup(repo)
+  rescue
+    error -> Logger.error("Sync setup failed: " <> Exception.format(:error, error, __STACKTRACE__))
   end
 
   # Each migration carries a fingerprint of its code. If one that already ran
