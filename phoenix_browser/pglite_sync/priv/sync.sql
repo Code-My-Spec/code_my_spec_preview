@@ -499,8 +499,44 @@ end $$
 -- Takes in the server's answer. Returns {"rows", "deleted", "confirmed",
 -- "rejected"}: rows that arrived, rows deleted, changes of ours it has
 -- taken, and changes it refused (kept in sync_verdicts, undone here).
+-- Writes a whole row the server has, removing rows here that hold a unique
+-- value it needs: they are stale (the server can't have both).
+create or replace function sync_put_over(tbl text, pk text, r jsonb) returns void language plpgsql as $$
+declare
+  cname text;
+  cond text;
+begin
+  for attempt in 1..8 loop
+    begin
+      perform sync_put(tbl, pk, r);
+      return;
+    exception when unique_violation then
+      get stacked diagnostics cname = constraint_name;
+
+      -- The index's columns. One over an expression has none to compare by.
+      select string_agg(format('x.%I is not distinct from n.%I', a.attname, a.attname), ' and ') into cond
+      from pg_index i
+      join pg_class c on c.oid = i.indexrelid and c.relname = cname
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+      where i.indrelid = to_regclass(quote_ident(tbl)) and i.indexprs is null;
+
+      if cond is null then
+        raise exception 'sync: a row of % collides on %, which is not over plain columns', tbl, cname;
+      end if;
+
+      execute format('delete from %I x using jsonb_populate_record(null::%I, $1) n where x.%I is distinct from n.%I and %s',
+        tbl, tbl, pk, pk, cond) using r;
+    end;
+  end loop;
+
+  raise exception 'sync: could not make room for a row of %', tbl;
+end $$
+-- ;;
 create or replace function sync_absorb(reply jsonb) returns jsonb language plpgsql as $$
 declare
+  todo jsonb;
+  later jsonb;
+  moved boolean;
   v_seq bigint := (sync_get('seq') #>> '{}')::bigint;
   confirmed jsonb;
   replacing boolean;
@@ -565,15 +601,48 @@ begin
       delete from sync_seen s where s.tbl = t.name and s.id in (select jsonb_array_elements_text(t.ids));
     end loop;
 
+    -- The server's rows agree with each other, but not one at a time with
+    -- what is here: a row may take a unique value another row here still
+    -- has, until that one's own change is applied. So a row that collides
+    -- waits for the rest and is tried again; and when nothing moves any
+    -- more (two rows swapped values, or the other row's change is in a
+    -- later answer), the row in its way here is removed: the server no
+    -- longer has it like that.
     for t in select s.name, s.pk, d.value as incoming from jsonb_each(reply -> 'rows') d join sync_tables s on s.name = d.key loop
-      for v_row in select value from jsonb_array_elements(t.incoming) loop
-        perform sync_put(t.name, t.pk, v_row);
-        n_rows := n_rows + 1;
+      todo := t.incoming;
 
-        if replacing then
-          insert into sync_seen (tbl, id) values (t.name, v_row ->> t.pk) on conflict do nothing;
+      loop
+        later := '[]'::jsonb;
+        moved := false;
+
+        for v_row in select value from jsonb_array_elements(todo) loop
+          begin
+            perform sync_put(t.name, t.pk, v_row);
+            moved := true;
+          exception when unique_violation then
+            later := later || jsonb_build_array(v_row);
+          end;
+        end loop;
+
+        exit when later = '[]'::jsonb;
+
+        if not moved then
+          for v_row in select value from jsonb_array_elements(later) loop
+            perform sync_put_over(t.name, t.pk, v_row);
+          end loop;
+
+          exit;
         end if;
+
+        todo := later;
       end loop;
+
+      n_rows := n_rows + jsonb_array_length(t.incoming);
+
+      if replacing then
+        insert into sync_seen (tbl, id)
+        select t.name, e.value ->> t.pk from jsonb_array_elements(t.incoming) e on conflict do nothing;
+      end if;
     end loop;
 
     -- A pull from nothing has now seen every row the server has.

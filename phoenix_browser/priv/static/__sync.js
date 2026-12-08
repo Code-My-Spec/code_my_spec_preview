@@ -32,6 +32,17 @@ let infoAt = 0;
 let mesh = null;
 let deliver = () => {};
 let waiting = false;
+let showing;
+
+function show() {
+  const frame = document.getElementById("app");
+  const doc = frame.contentDocument;
+  if (!doc || doc.readyState !== "complete") return (showing = setTimeout(show, 250));
+  const active = doc.activeElement;
+  if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) waiting = true;
+  else frame.contentWindow.location.reload();
+  paint();
+}
 
 const signOut = () => {
   localStorage.removeItem(KEY);
@@ -256,12 +267,10 @@ window.PhoenixBrowserSync = {
   connect: () => location.assign(`${config.url}/connect/${config.app}`),
   signOut,
   // Data arrived from elsewhere. shortcut: the app is unchanged, so its page
-  // is reloaded to show it; not while the person is typing in it.
+  // is reloaded to show it. Not while the person is typing in it, and not
+  // while it is on its way to another page (a reload would cancel that).
   changed() {
-    const frame = document.getElementById("app");
-    const active = frame.contentDocument?.activeElement;
-    if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) waiting = true;
-    else frame.contentWindow.location.reload();
-    paint();
+    clearTimeout(showing);
+    showing = setTimeout(show, 250);
   },
 };

@@ -23,7 +23,7 @@ defmodule PhoenixBrowser.MixProject do
   end
 
   # The sync that runs inside the app's database: pglite_sync/ here is a copy
-  # of the pglite_sync repo at 13105d1 (copy it again to update), so a build
+  # of the pglite_sync repo at 170832e (copy it again to update), so a build
   # needs nothing outside this directory. PHOENIX_BROWSER_PGLITE_SYNC_PATH
   # points at a checkout elsewhere.
   defp pglite_sync do
