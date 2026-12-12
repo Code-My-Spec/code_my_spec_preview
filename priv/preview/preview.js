@@ -41,7 +41,7 @@
     a.rel = "noopener"
     a.textContent = "Built with CodeMySpec"
     a.style.cssText = [
-      "position:fixed", "right:12px", "bottom:12px", "z-index:2147483647",
+      "position:fixed", "left:12px", "bottom:12px", "z-index:2147483647",
       "padding:6px 10px", "border-radius:999px", "font:500 12px/1 system-ui,sans-serif",
       "background:#18181b", "color:#fafafa", "text-decoration:none",
       "box-shadow:0 2px 8px rgba(0,0,0,.2)", "opacity:.85", "transition:opacity .15s",
