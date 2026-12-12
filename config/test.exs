@@ -32,6 +32,8 @@ config :code_my_spec_preview, :previews,
       "FAKE_STACK=ash",
       Path.expand("../test/support/fake_cms_new.sh", __DIR__)
     ],
+    # The fake app's mix.exs raises, so `mix deps.get` cannot lock it.
+    lock: [Path.expand("../test/support/fake_lock.sh", __DIR__)],
     archives: nil
   ]
 

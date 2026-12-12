@@ -403,6 +403,9 @@ defmodule CodeMySpecPreview.Builder do
 
     with {:ok, _} <- run_generator(out, names, gen, deadline),
          {:ok, _} <- step("generate", rsync, src, deadline, readable: [gen]),
+         # The app's Dockerfile copies mix.lock, so a repo pushed without one
+         # cannot be deployed: the generator runs with --no-install.
+         {:ok, _} <- step("lock", lock_command(), src, deadline, mount: true),
          {:ok, _} <- step("generate", ~w(git add -A), src, deadline),
          {:ok, _} <- step("generate", commit, src, deadline),
          :ok <- push(src, token, deadline, @push_tries) do
@@ -412,6 +415,8 @@ defmodule CodeMySpecPreview.Builder do
 
   # Phoenix apps come from `:command` (`mix cms.new`), Ash apps from
   # `:ash_command` (`mix cms_ash.new`); both archives sit in `:archives`.
+  defp lock_command, do: Config.get(:generator)[:lock] || ~w(mix deps.get)
+
   defp run_generator(out, {app, module, stack}, cd, deadline) do
     generator = Config.get(:generator)
     command = if stack == :ash, do: generator[:ash_command], else: generator[:command]

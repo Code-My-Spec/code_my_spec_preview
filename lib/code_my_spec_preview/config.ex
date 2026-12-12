@@ -24,6 +24,8 @@ defmodule CodeMySpecPreview.Config do
       when set, is the Mix archives dir that holds `cms_new` and
       `cms_ash_new` (`MIX_ARCHIVES`, mounted
       read-only into the sandbox), else the build's `HOME/.mix/archives`.
+      `:lock` is the argv that writes the new app's `mix.lock` before its
+      first push (default `mix deps.get`).
     * `:shared_url`: where every preview fetches the big runtime files
       (see `CodeMySpecPreview.Shared`), or nil to serve them per app.
     * `:seed`: whether an app's first build starts from the template's

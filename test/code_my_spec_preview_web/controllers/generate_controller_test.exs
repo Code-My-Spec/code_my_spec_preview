@@ -125,6 +125,8 @@ defmodule CodeMySpecPreviewWeb.GenerateControllerTest do
     assert git!(~w(show main:.github/workflows/ci.yml), bare) == "main ci\n"
     assert git!(~w(show main:lib/my_app.ex), bare) == "generated\n"
     refute git!(~w(ls-tree -r --name-only main), bare) =~ ".git/marker"
+    # Locked before the push: the app's image build copies mix.lock.
+    assert git!(~w(show main:mix.lock), bare) == "locked\n"
   end
 
   test "an Ash stack generates with the Ash generator; phoenix or none with cms.new",
