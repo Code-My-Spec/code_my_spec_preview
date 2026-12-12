@@ -25,7 +25,15 @@ config :code_my_spec_preview, :previews,
     "https://github.com/Code-My-Spec/",
     "file://" <> Path.join(System.tmp_dir!(), "cms_preview_test/repos/")
   ],
-  generator: [command: [Path.expand("../test/support/fake_cms_new.sh", __DIR__)], archives: nil]
+  generator: [
+    command: [Path.expand("../test/support/fake_cms_new.sh", __DIR__)],
+    ash_command: [
+      "env",
+      "FAKE_STACK=ash",
+      Path.expand("../test/support/fake_cms_new.sh", __DIR__)
+    ],
+    archives: nil
+  ]
 
 config :code_my_spec_preview, :api_secret, "test-secret"
 

@@ -70,6 +70,7 @@ if config_env() == :prod do
     # The image installs cms_new here, outside /data (a volume would hide it).
     generator: [
       command: ~w(mix cms.new),
+      ash_command: ~w(mix cms_ash.new),
       archives: System.get_env("PREVIEW_GENERATOR_ARCHIVES", "/opt/cms_new/archives")
     ],
     # "none" turns sharing off (see CodeMySpecPreview.Shared). A subdomain,

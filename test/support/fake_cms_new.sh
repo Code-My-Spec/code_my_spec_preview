@@ -31,7 +31,8 @@ defmodule Fake.MixProject do
   end
 end
 EOF
-echo "generated" > "$path/lib/$app.ex"
+# The Ash generator's stand-in runs with FAKE_STACK=ash.
+echo "generated${FAKE_STACK:+ $FAKE_STACK}" > "$path/lib/$app.ex"
 echo "generator readme" > "$path/README.md"
 echo "generator ci" > "$path/.github/workflows/ci.yml"
 echo "not a repo" > "$path/.git/marker"

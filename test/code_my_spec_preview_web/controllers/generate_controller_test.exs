@@ -78,7 +78,8 @@ defmodule CodeMySpecPreviewWeb.GenerateControllerTest do
           {"demo", body(url, %{"module" => "My.App"}), "module"},
           {"demo", body("https://github.com/someone-else/app"), "not an allowed repository"},
           {"demo", body("https://u@github.com/Code-My-Spec/x"), "not an allowed repository"},
-          {"demo", Map.delete(body(url), "token"), "repo_url and token"}
+          {"demo", Map.delete(body(url), "token"), "repo_url and token"},
+          {"demo", body(url, %{"stack" => "rust"}), "stack"}
         ] do
       assert conn |> post_generate(slug, body) |> json_response(400) |> Map.fetch!("error") =~
                error
@@ -124,6 +125,19 @@ defmodule CodeMySpecPreviewWeb.GenerateControllerTest do
     assert git!(~w(show main:.github/workflows/ci.yml), bare) == "main ci\n"
     assert git!(~w(show main:lib/my_app.ex), bare) == "generated\n"
     refute git!(~w(ls-tree -r --name-only main), bare) =~ ".git/marker"
+  end
+
+  test "an Ash stack generates with the Ash generator; phoenix or none with cms.new",
+       %{conn: conn} do
+    for {stack, generated} <- [{"ash", "generated ash\n"}, {"phoenix", "generated\n"}] do
+      {url, bare} = repo!(%{".github/workflows/ci.yml" => "main ci\n"})
+
+      conn
+      |> post_generate(slug(), body(url, %{"stack" => stack}))
+      |> json_response(422)
+
+      assert git!(~w(show main:lib/my_app.ex), bare) == generated
+    end
   end
 
   test "rebases onto a main that moved during the generate", %{conn: conn} do

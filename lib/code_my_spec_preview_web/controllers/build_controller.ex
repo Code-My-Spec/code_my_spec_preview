@@ -16,9 +16,11 @@ defmodule CodeMySpecPreviewWeb.BuildController do
 
   `POST /api/apps/:slug/generate`: called once when a project is created.
   Body: `{"app", "module", "repo_url", "token"}`, the token able to write the
-  repo. If `main` has no `mix.exs`, generates the app (`mix cms.new`) and
-  pushes it to `main`, then builds as above, with `"generated": true|false`
-  in the 200 answer. A 422 `step` may also be `"generate"` or `"push"`.
+  repo, and optionally `"stack"`: `"phoenix"` (also when absent) or `"ash"`.
+  If `main` has no `mix.exs`, generates the app (`mix cms.new` for Phoenix,
+  `mix cms_ash.new` for Ash) and pushes it to `main`, then builds as above,
+  with `"generated": true|false` in the 200 answer. A 422 `step` may also be
+  `"generate"` or `"push"`.
 
   `DELETE /api/apps/:slug`: stops the app's builds (anyone waiting on one
   gets 422 with step `"deleted"`) and removes its checkout and releases, so
@@ -47,9 +49,10 @@ defmodule CodeMySpecPreviewWeb.BuildController do
          true <-
            matches?(params["module"], ~r/\A[A-Z][A-Za-z0-9]*\z/) ||
              {:bad, "module must be CamelCase"},
+         {:ok, stack} <- stack(params["stack"]),
          {:ok, {:git, url, token}} <- git_source(params),
          {:ok, source} <-
-           synced(params, {:generate, url, token, params["app"], params["module"]}) do
+           synced(params, {:generate, url, token, params["app"], params["module"], stack}) do
       case Builds.build(slug, source) do
         {:ok, result} -> answer(conn, {:ok, result}, %{generated: result.generated})
         error -> answer(conn, error, %{})
@@ -69,6 +72,12 @@ defmodule CodeMySpecPreviewWeb.BuildController do
   end
 
   defp matches?(value, regex), do: is_binary(value) and Regex.match?(regex, value)
+
+  # Which generator makes the app. A request that names none is a Phoenix one.
+  defp stack(nil), do: {:ok, :phoenix}
+  defp stack("phoenix"), do: {:ok, :phoenix}
+  defp stack("ash"), do: {:ok, :ash}
+  defp stack(_), do: {:bad, "stack must be phoenix or ash"}
 
   defp answer(conn, {:ok, result}, extra) do
     json(

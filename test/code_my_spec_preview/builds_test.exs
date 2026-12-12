@@ -48,7 +48,7 @@ defmodule CodeMySpecPreview.BuildsTest do
     first = request(slug, fake(:first))
     assert_receive {:building, build1, :first}, 5_000
 
-    generate = request(slug, {:generate, self(), :generate, :fake, :fake})
+    generate = request(slug, {:generate, self(), :generate, :fake, :fake, :fake})
     wait_queued(slug, 1)
     plain = request(slug, fake(:plain))
     wait_queued(slug, 2)

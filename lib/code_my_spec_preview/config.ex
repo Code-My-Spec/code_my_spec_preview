@@ -19,8 +19,10 @@ defmodule CodeMySpecPreview.Config do
     * `:phoenix_browser`: the phoenix_browser checkout each build adds to
       the app as a path dep (read-only in the sandbox).
     * `:generator`: how `POST /generate` makes a new app. `:command` is the
-      argv before the path and flags (`mix cms.new`); `:archives`, when set,
-      is the Mix archives dir that holds `cms_new` (`MIX_ARCHIVES`, mounted
+      argv before the path and flags (`mix cms.new`), `:ash_command` the
+      same for a request whose stack is Ash (`mix cms_ash.new`); `:archives`,
+      when set, is the Mix archives dir that holds `cms_new` and
+      `cms_ash_new` (`MIX_ARCHIVES`, mounted
       read-only into the sandbox), else the build's `HOME/.mix/archives`.
     * `:shared_url`: where every preview fetches the big runtime files
       (see `CodeMySpecPreview.Shared`), or nil to serve them per app.

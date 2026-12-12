@@ -16,9 +16,9 @@ defmodule CodeMySpecPreview.Builder do
   header, never written into the checkout) or `{:path, dir}` (copied; for
   development and tests).
 
-  `{:generate, url, token, app, module}` is a git source whose `main` may not
-  hold an app yet: if it has no `mix.exs`, the generator (`:generator` in
-  `CodeMySpecPreview.Config`) writes one into a temp dir, its files join what
+  `{:generate, url, token, app, module, stack}` is a git source whose `main`
+  may not hold an app yet: if it has no `mix.exs`, the stack's generator
+  (`:generator` in `CodeMySpecPreview.Config`) writes one into a temp dir, its files join what
   `main` has, and the result is committed and pushed to `main` before the
   build. The token must be able to write the repo.
 
@@ -50,12 +50,12 @@ defmodule CodeMySpecPreview.Builder do
   def build(slug, {:synced, sync_url, source}), do: build(slug, source, sync_url)
   def build(slug, source), do: build(slug, source, Config.sync_url())
 
-  defp build(slug, {:generate, url, token, app, module}, sync_url) do
+  defp build(slug, {:generate, url, token, app, module, stack}, sync_url) do
     src = Path.join([Config.get(:work_dir), "apps", slug, "src"])
     deadline = System.monotonic_time(:millisecond) + Config.get(:cold_timeout_ms)
 
     with :ok <- checkout({:git, url, token}, src, deadline),
-         {:ok, generated?} <- maybe_generate(slug, src, token, app, module, deadline),
+         {:ok, generated?} <- maybe_generate(slug, src, token, {app, module, stack}, deadline),
          {:ok, result} <- build_checked_out(slug, src, deadline, sync_url) do
       {:ok, Map.put(result, :generated, generated?)}
     end
@@ -126,7 +126,7 @@ defmodule CodeMySpecPreview.Builder do
       File.rm_rf!(next)
       File.mkdir_p!(next)
 
-      with {:ok, _} <- run_generator(src, @seed_app, "SeedApp", next, deadline),
+      with {:ok, _} <- run_generator(src, {@seed_app, "SeedApp", :phoenix}, next, deadline),
            :ok <- add_phoenix_browser(src),
            {:ok, _} <- step("seed", ~w(mix deps.get), src, deadline, mount: true),
            key = seed_key(src),
@@ -378,7 +378,7 @@ defmodule CodeMySpecPreview.Builder do
   @push_tries 4
   @bot ["-c", "user.name=CodeMySpec", "-c", "user.email=bot@codemyspec.com"]
 
-  defp maybe_generate(slug, src, token, app, module, deadline) do
+  defp maybe_generate(slug, src, token, names, deadline) do
     if File.exists?(Path.join(src, "mix.exs")) do
       {:ok, false}
     else
@@ -387,21 +387,21 @@ defmodule CodeMySpecPreview.Builder do
       File.mkdir_p!(gen)
 
       try do
-        generate(src, gen, token, app, module, deadline)
+        generate(src, gen, token, names, deadline)
       after
         File.rm_rf!(gen)
       end
     end
   end
 
-  defp generate(src, gen, token, app, module, deadline) do
+  defp generate(src, gen, token, {app, _module, _stack} = names, deadline) do
     out = Path.join(gen, app)
 
     # What main already has (its CI workflow) wins over the generator's.
     rsync = ~w(rsync -a --ignore-existing --exclude /.git) ++ [out <> "/", src <> "/"]
     commit = ["git"] ++ @bot ++ ~w(-c commit.gpgsign=false commit -q -m) ++ ["Generate the app"]
 
-    with {:ok, _} <- run_generator(out, app, module, gen, deadline),
+    with {:ok, _} <- run_generator(out, names, gen, deadline),
          {:ok, _} <- step("generate", rsync, src, deadline, readable: [gen]),
          {:ok, _} <- step("generate", ~w(git add -A), src, deadline),
          {:ok, _} <- step("generate", commit, src, deadline),
@@ -410,14 +410,17 @@ defmodule CodeMySpecPreview.Builder do
     end
   end
 
-  defp run_generator(out, app, module, cd, deadline) do
+  # Phoenix apps come from `:command` (`mix cms.new`), Ash apps from
+  # `:ash_command` (`mix cms_ash.new`); both archives sit in `:archives`.
+  defp run_generator(out, {app, module, stack}, cd, deadline) do
     generator = Config.get(:generator)
+    command = if stack == :ash, do: generator[:ash_command], else: generator[:command]
     archives = generator[:archives]
     env = if archives, do: %{"MIX_ARCHIVES" => archives}, else: %{}
     readable = if archives, do: [archives], else: []
 
     argv =
-      generator[:command] ++
+      command ++
         [
           out,
           "--app",

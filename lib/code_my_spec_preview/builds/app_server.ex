@@ -55,7 +55,7 @@ defmodule CodeMySpecPreview.Builds.AppServer do
   end
 
   defp generate?({:synced, _url, source}), do: generate?(source)
-  defp generate?({:generate, _, _, _, _}), do: true
+  defp generate?({:generate, _, _, _, _, _}), do: true
   defp generate?(_source), do: false
 
   @impl true
