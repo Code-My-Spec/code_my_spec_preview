@@ -46,7 +46,12 @@ config :code_my_spec_preview, :previews,
     "MIX_HOME" => System.get_env("MIX_HOME", Path.expand("~/.mix")),
     "LANG" => "C.UTF-8"
   },
-  allowed_repo_prefixes: ["https://github.com/Code-My-Spec/"],
+  # The organisation customer repos are made in, and the one they were made in
+  # before it.
+  allowed_repo_prefixes: [
+    "https://github.com/code-my-spec-customer-repos/",
+    "https://github.com/Code-My-Spec/"
+  ],
   allow_path_sources: false,
   phoenix_browser:
     System.get_env("PREVIEW_PHOENIX_BROWSER", Path.expand("../phoenix_browser", __DIR__)),
